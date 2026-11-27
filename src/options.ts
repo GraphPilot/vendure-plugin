@@ -1,0 +1,116 @@
+import {
+  DEFAULT_API_BASE_URL,
+  DEFAULT_BUFFER_TIME_MS,
+  DEFAULT_EXPORT_DIR,
+  DEFAULT_MAX_AGE,
+  DEFAULT_SEARCH_REPURGE_DELAY_MS,
+  DEFAULT_SWR,
+} from './constants';
+
+export type PurgeMode = 'send' | 'log-only';
+export type GuardMode = 'off' | 'shadow' | 'enforce';
+
+export interface CacheOptions {
+  defaults?: { maxAge: number; swr: number };
+  overrides?: Record<string, { maxAge: number; swr?: number }>;
+  release?: string[];
+  channels?: string[];
+  languages?: string[];
+  currencies?: string[];
+  allowCustomPricing?: boolean;
+}
+
+export interface GraphPilotPluginOptions {
+  serviceId?: string;
+  apiKey?: string;
+  signingKey?: string | string[];
+  requireSignature?: boolean;
+  bypassPaths?: string[];
+  logOnly?: boolean;
+  /** Placeholder, narrowed to a PurgeRule type in a later task. */
+  purgeRules?: unknown[];
+  bufferTimeMs?: number;
+  searchRepurgeDelayMs?: number;
+  apiBaseUrl?: string;
+  exportDir?: string;
+  cache?: CacheOptions;
+}
+
+export interface ResolvedOptions {
+  serviceId?: string;
+  apiKey?: string;
+  signingKeys: string[];
+  requireSignature: boolean;
+  bypassPaths: string[];
+  purgeRules: unknown[];
+  bufferTimeMs: number;
+  searchRepurgeDelayMs: number;
+  apiBaseUrl: string;
+  exportDir: string;
+  cache: Required<Pick<CacheOptions, 'defaults' | 'overrides' | 'allowCustomPricing'>> &
+    CacheOptions;
+  purgeMode: PurgeMode;
+  guardMode: GuardMode;
+  warnings: string[];
+}
+
+export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions {
+  const warnings: string[] = [];
+
+  const signingKeys =
+    input.signingKey === undefined
+      ? []
+      : (Array.isArray(input.signingKey) ? input.signingKey : [input.signingKey]).filter(
+          (k) => k.length > 0,
+        );
+  const requireSignature = input.requireSignature === true;
+
+  if (requireSignature && signingKeys.length === 0) {
+    throw new Error(
+      'GraphPilotPlugin: requireSignature is true but no signingKey is configured. ' +
+        'Set signingKey (or GRAPHPILOT_SIGNING_KEY) or disable requireSignature.',
+    );
+  }
+
+  let purgeMode: PurgeMode = 'send';
+  if (!input.apiKey || !input.serviceId) {
+    purgeMode = 'log-only';
+    warnings.push(
+      'GraphPilot purges are logged, not sent: serviceId and apiKey are both required to send purges.',
+    );
+  } else if (input.logOnly === true) {
+    purgeMode = 'log-only';
+  }
+
+  let guardMode: GuardMode;
+  if (signingKeys.length === 0) {
+    guardMode = 'off';
+    warnings.push(
+      'GraphPilot origin guard is off: no signingKey is configured, so requests are not checked for a GraphPilot signature.',
+    );
+  } else {
+    guardMode = requireSignature ? 'enforce' : 'shadow';
+  }
+
+  return {
+    serviceId: input.serviceId,
+    apiKey: input.apiKey,
+    signingKeys,
+    requireSignature,
+    bypassPaths: input.bypassPaths ?? [],
+    purgeRules: input.purgeRules ?? [],
+    bufferTimeMs: input.bufferTimeMs ?? DEFAULT_BUFFER_TIME_MS,
+    searchRepurgeDelayMs: input.searchRepurgeDelayMs ?? DEFAULT_SEARCH_REPURGE_DELAY_MS,
+    apiBaseUrl: input.apiBaseUrl ?? DEFAULT_API_BASE_URL,
+    exportDir: input.exportDir ?? DEFAULT_EXPORT_DIR,
+    cache: {
+      ...input.cache,
+      defaults: input.cache?.defaults ?? { maxAge: DEFAULT_MAX_AGE, swr: DEFAULT_SWR },
+      overrides: input.cache?.overrides ?? {},
+      allowCustomPricing: input.cache?.allowCustomPricing ?? false,
+    },
+    purgeMode,
+    guardMode,
+    warnings,
+  };
+}

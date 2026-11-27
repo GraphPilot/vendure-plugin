@@ -36,11 +36,12 @@
     "lint": "tsc --noEmit && prettier --check ."
   },
   "peerDependencies": {
-    "graphql": "^16.14.2",
-    "@vendure/core": "^3.6.0"
+    "@vendure/core": "^3.6.0",
+    "graphql": "^16.14.2"
   },
   "devDependencies": {
     "@swc/core": "^1.16.22",
+    "@types/body-parser": "^2.2.0",
     "@types/node": "^20.19.0",
     "@vendure/core": "3.8.2",
     "@vendure/testing": "3.8.2",
@@ -52,5 +53,8 @@
     "typescript": "~5.8.3",
     "unplugin-swc": "^2.0.0",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "body-parser": "^2.2.0"
   }
 }

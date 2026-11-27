@@ -36,6 +36,7 @@
     "lint": "tsc --noEmit && prettier --check ."
   },
   "peerDependencies": {
+    "graphql": "^16.14.2",
     "@vendure/core": "^3.6.0"
   },
   "devDependencies": {
@@ -44,6 +45,7 @@
     "@vendure/core": "3.8.2",
     "@vendure/testing": "3.8.2",
     "better-sqlite3": "^12.11.1",
+    "graphql": "^16.14.2",
     "graphql-tag": "^2.12.7",
     "prettier": "^3.10.1",
     "typeorm": "^0.3.31",

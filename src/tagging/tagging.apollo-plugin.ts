@@ -27,17 +27,25 @@ export function createTaggingPlugin(getShopApiPath: () => string): ApolloServerP
       return {
         async willSendResponse(ctx) {
           try {
+            // Apollo's cache control plugin sets its header in its own willSendResponse,
+            // and Apollo runs all of them concurrently, so yield until it has run.
+            await new Promise<void>((resolve) => setImmediate(resolve));
             const req = (ctx.contextValue as { req?: { originalUrl?: string; url?: string } })?.req;
             const url = req?.originalUrl ?? req?.url;
             if (!url || !isUnderPath(url, getShopApiPath())) return;
-            if (!ctx.document) return;
+            if (!ctx.document || ctx.operation?.operation !== 'query') return;
             const keys = dependencyKeys(
               ctx.document,
               (ctx.request.variables ?? {}) as Record<string, unknown>,
               ctx.request.operationName ?? undefined,
             );
-            if (keys.length === 0) return;
             const headers = ctx.response.http.headers;
+            // Apollo's default `no-store` would make GraphPilot cache nothing: an
+            // origin Cache-Control that constrains storage wins over the schema.
+            if (headers.get('cache-control')?.trim().toLowerCase() === 'no-store') {
+              headers.delete('cache-control');
+            }
+            if (keys.length === 0) return;
             headers.set(HEADER, mergeKeys(headers.get(HEADER) ?? undefined, keys));
           } catch {
             // tagging must never break a response

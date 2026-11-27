@@ -34,8 +34,8 @@ describe('runtime dependency tags', () => {
     const res = await post(env.shopClient, 'shop-api', QUERY);
     expect(res.status).toBe(200);
     expect(res.headers.get('surrogate-key')).toBe('vc:search vc:collection-slug:electronics');
-    // Apollo's own default; this plugin adds no Cache-Control
-    expect(res.headers.get('cache-control')).toBe('no-store');
+    // Apollo's default no-store would make GraphPilot cache nothing
+    expect(res.headers.get('cache-control')).toBeNull();
   });
 
   it('does not tag a Shop API mutation', async () => {
@@ -45,10 +45,13 @@ describe('runtime dependency tags', () => {
       `mutation { addItemToOrder(productVariantId: 1, quantity: 1) { __typename } }`,
     );
     expect(res.headers.get('surrogate-key')).toBeNull();
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('does not tag the Admin API', async () => {
     const res = await post(env.adminClient, 'admin-api', QUERY);
     expect(res.headers.get('surrogate-key')).toBeNull();
+    // untouched: whatever Apollo sets
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 });

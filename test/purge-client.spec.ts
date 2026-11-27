@@ -1,0 +1,145 @@
+import { Logger } from '@vendure/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveOptions } from '../src/options';
+import { PurgeClient } from '../src/purge/purge-client';
+import { describePurgeError } from '../src/purge/purge-errors';
+
+const opts = (extra = {}) => resolveOptions({ serviceId: 's', apiKey: 'k', ...extra });
+const ok = () => new Response('{"ok":true}', { status: 200 });
+const status = (code: number, body: unknown = {}) =>
+  new Response(JSON.stringify(body), { status: code });
+const keysOf = (n: number, prefix = 'vc:k') => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+
+describe('PurgeClient', () => {
+  let error: ReturnType<typeof vi.spyOn>;
+  let warn: ReturnType<typeof vi.spyOn>;
+  let info: ReturnType<typeof vi.spyOn>;
+  const sleep = vi.fn(async (_ms: number) => {});
+
+  beforeEach(() => {
+    error = vi.spyOn(Logger, 'error').mockImplementation(() => {});
+    warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    info = vi.spyOn(Logger, 'info').mockImplementation(() => {});
+    sleep.mockClear();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('splits 2500 unique keys into 3 calls and dedups before counting', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    const keys = [...keysOf(2500), ...keysOf(2500)];
+    await client.purge({ keys, soft: false });
+    const sizes = fetchImpl.mock.calls.map((c: any) => JSON.parse(c[1].body).keys.length);
+    expect(sizes).toEqual([1000, 1000, 500]);
+  });
+
+  it('sends the exact body, header and URL', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts({ apiBaseUrl: 'http://x.test' }), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a', 'vc:b'], soft: true });
+    const [url, init] = fetchImpl.mock.calls[0] as any;
+    expect(url).toBe('http://x.test/purge');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"serviceId":"s","keys":["vc:a","vc:b"],"soft":true}');
+    expect(init.headers.authorization).toBe('Bearer k');
+    expect(init.headers['content-type']).toBe('application/json');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('does not produce a double slash when apiBaseUrl has a trailing slash', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(
+      opts({ apiBaseUrl: 'http://x.test//' }),
+      fetchImpl as any,
+      sleep,
+    );
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect((fetchImpl.mock.calls[0] as any)[0]).toBe('http://x.test/purge');
+  });
+
+  it('never sends an empty key list', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: [], soft: false });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('drops keys over 1024 characters with a warning', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a', 'x'.repeat(1025)], soft: false });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as any)[1].body).keys).toEqual(['vc:a']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await client.purge({ keys: ['x'.repeat(1025)], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('log-only mode makes no fetch call and logs the keys', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts({ logOnly: true }), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a', 'vc:b'], soft: true });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const logged = info.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('vc:a');
+    expect(logged).toContain('vc:b');
+  });
+
+  it('retries 5xx 3 times with 1000, 4000, 16000 ms then logs one error', async () => {
+    const fetchImpl = vi.fn(async () => status(503));
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([1000, 4000, 16000]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(client.healthy).toBe(false);
+  });
+
+  it('retries network errors and recovers', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockResolvedValueOnce(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([1000]);
+    expect(error).not.toHaveBeenCalled();
+    expect(client.healthy).toBe(true);
+  });
+
+  it.each([
+    [401, 'GRAPHPILOT_API_KEY'],
+    [403, 'cache:purge'],
+    [404, 'GRAPHPILOT_SERVICE_ID'],
+  ])('does not retry %i and flips health, then recovers', async (code, advice) => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(status(code)).mockResolvedValue(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    expect(client.healthy).toBe(true);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain(advice);
+    expect(client.healthy).toBe(false);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(client.healthy).toBe(true);
+  });
+
+  it('never rejects, even if fetch throws synchronously', async () => {
+    const fetchImpl = vi.fn(() => {
+      throw new Error('boom');
+    });
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await expect(client.purge({ keys: ['vc:a'], soft: false })).resolves.toBeUndefined();
+    expect(client.healthy).toBe(false);
+  });
+});
+
+describe('describePurgeError', () => {
+  it('names the fix per status', () => {
+    expect(describePurgeError(401, {})).toContain('GRAPHPILOT_API_KEY');
+    expect(describePurgeError(403, {})).toContain('cache:purge');
+    expect(describePurgeError(404, {})).toContain("key's organization");
+    expect(describePurgeError(500, {})).toContain('500');
+  });
+});

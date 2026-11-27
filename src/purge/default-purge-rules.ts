@@ -3,10 +3,13 @@ import {
   ChannelEvent,
   CollectionEvent,
   CollectionModificationEvent,
+  CountryEvent,
   FacetEvent,
   FacetValueEvent,
   ProductChannelEvent,
   ProductEvent,
+  ProductOptionEvent,
+  ProductOptionGroupEvent,
   ProductVariantChannelEvent,
   ProductVariantEvent,
   StockMovementEvent,
@@ -48,24 +51,59 @@ const productKeys = (b: BatchBuilder, soft: boolean, id: ID) =>
     .add(soft, [entityKey('Product', 'id', id)])
     .add(soft, [entityKey('SearchResult', 'productId', id)], true);
 
-const variantKeys = (
-  b: BatchBuilder,
-  soft: boolean,
-  v: { id: ID; productId?: ID; product?: Idish },
-) => {
-  b.add(soft, [entityKey('ProductVariant', 'id', v.id)]).add(
+type VariantLike = { id: ID; productId?: ID; product?: Idish };
+
+const productIdOf = (v: VariantLike): ID | undefined => v.productId ?? v.product?.id;
+
+/**
+ * Search keys of a variant. With `groupByProduct: true` a search result is tagged with its
+ * product, not its variants, so the product's `SearchResult:productId` key is purged as well.
+ */
+const variantSearchKeys = (b: BatchBuilder, soft: boolean, v: VariantLike) => {
+  const productId = productIdOf(v);
+  b.add(
     soft,
-    [entityKey('SearchResult', 'productVariantId', v.id)],
+    [
+      entityKey('SearchResult', 'productVariantId', v.id),
+      ...(productId !== undefined ? [entityKey('SearchResult', 'productId', productId)] : []),
+    ],
     true,
   );
-  const productId = v.productId ?? v.product?.id;
+};
+
+const variantKeys = (b: BatchBuilder, soft: boolean, v: VariantLike) => {
+  b.add(soft, [entityKey('ProductVariant', 'id', v.id)]);
+  variantSearchKeys(b, soft, v);
+  const productId = productIdOf(v);
   if (productId !== undefined) b.add(soft, [entityKey('Product', 'id', productId)]);
 };
+
+/** Whether an update input switches `enabled`, which adds or removes items from lists. */
+const setsEnabled = (input: unknown): boolean =>
+  (Array.isArray(input) ? input : [input]).some(
+    (i) =>
+      typeof i === 'object' && i !== null && (i as { enabled?: unknown }).enabled !== undefined,
+  );
+
+/** Product lists and every search can gain or lose an item. */
+const listKeys = (b: BatchBuilder) =>
+  b.add(true, ['q:products']).add(true, [vcKey('search')], true);
 
 const facetValueKeys = (b: BatchBuilder, soft: boolean, id: ID) =>
   b.add(soft, [entityKey('FacetValue', 'id', id)]).add(soft, [vcKey('facet-value', id)], true);
 
 const typeKeys = [typeKey('Product'), typeKey('ProductVariant'), typeKey('SearchResponse')];
+
+/** One soft (hard on delete) entity key per event, for entities without dependent keys. */
+const entityRule = (eventType: Type<VendureEvent>, type: string) =>
+  new PurgeRule<VendureEvent & { type: string; entity: Idish }>({
+    eventType: eventType as Type<VendureEvent & { type: string; entity: Idish }>,
+    handler: (events) => {
+      const b = new BatchBuilder();
+      for (const e of events) b.add(e.type !== 'deleted', [entityKey(type, 'id', e.entity.id)]);
+      return b.build();
+    },
+  });
 
 export const defaultPurgeRules: PurgeRule<any>[] = [
   new PurgeRule({
@@ -74,9 +112,10 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       const b = new BatchBuilder();
       for (const e of events) {
         if (e.type === 'created') {
-          b.add(true, ['q:products']).add(true, [vcKey('search')], true);
+          listKeys(b);
         } else {
           productKeys(b, e.type !== 'deleted', e.product.id);
+          if (e.type === 'updated' && setsEnabled(e.input)) listKeys(b);
         }
       }
       return b.build();
@@ -88,6 +127,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       const b = new BatchBuilder();
       for (const e of events) {
         for (const v of e.variants) variantKeys(b, e.type !== 'deleted', v);
+        if (e.type === 'updated' && setsEnabled(e.input)) listKeys(b);
       }
       return b.build();
     },
@@ -115,11 +155,8 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       for (const e of events) {
         for (const m of e.stockMovements) {
           if (!m.productVariant) continue;
-          b.add(true, [entityKey('ProductVariant', 'id', m.productVariant.id)]).add(
-            true,
-            [entityKey('SearchResult', 'productVariantId', m.productVariant.id)],
-            true,
-          );
+          b.add(true, [entityKey('ProductVariant', 'id', m.productVariant.id)]);
+          variantSearchKeys(b, true, m.productVariant);
         }
       }
       return b.build();
@@ -150,6 +187,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       const b = new BatchBuilder();
       for (const e of events) {
         b.add(e.type !== 'deleted', [entityKey('Collection', 'id', e.entity.id)]);
+        if (e.type === 'created') b.add(true, ['q:collections']);
       }
       return b.build();
     },
@@ -163,6 +201,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
         // FacetValue keys are only emitted when facet.values is loaded on the event entity.
         b.add(soft, [entityKey('Facet', 'id', e.entity.id)]);
         for (const v of e.entity.values ?? []) facetValueKeys(b, soft, v.id);
+        if (e.type === 'created') b.add(true, ['q:facets']);
       }
       return b.build();
     },
@@ -190,11 +229,27 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
         )
         .build(),
   }),
-  ...([TaxRateEvent, ChannelEvent, ZoneEvent] as Type<VendureEvent>[]).map(
+  ...([TaxRateEvent, ZoneEvent] as Type<VendureEvent>[]).map(
     (eventType) =>
       new PurgeRule({
         eventType,
         handler: () => new BatchBuilder().add(false, typeKeys).build(),
       }),
   ),
+  new PurgeRule({
+    eventType: ChannelEvent,
+    handler: () => new BatchBuilder().add(false, [...typeKeys, typeKey('Channel')]).build(),
+  }),
+  new PurgeRule({
+    eventType: CountryEvent,
+    handler: (events) => {
+      const b = new BatchBuilder();
+      for (const e of events) {
+        b.add(e.type !== 'deleted', [typeKey('Country'), entityKey('Country', 'id', e.entity.id)]);
+      }
+      return b.build();
+    },
+  }),
+  entityRule(ProductOptionEvent, 'ProductOption'),
+  entityRule(ProductOptionGroupEvent, 'ProductOptionGroup'),
 ];

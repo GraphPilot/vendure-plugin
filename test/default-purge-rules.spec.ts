@@ -3,11 +3,14 @@ import {
   ChannelEvent,
   CollectionEvent,
   CollectionModificationEvent,
+  CountryEvent,
   FacetEvent,
   FacetValueEvent,
   Injector,
   ProductChannelEvent,
   ProductEvent,
+  ProductOptionEvent,
+  ProductOptionGroupEvent,
   ProductVariantChannelEvent,
   ProductVariantEvent,
   RequestContext,
@@ -114,6 +117,7 @@ describe('default purge rules', () => {
     expect(union(true)).toEqual([
       'Product:id:5',
       'ProductVariant:id:7',
+      'SearchResult:productId:5',
       'SearchResult:productVariantId:7',
     ]);
   });
@@ -137,7 +141,7 @@ describe('default purge rules', () => {
       ProductVariantEvent,
     );
     expect(union(true)).toEqual([]);
-    expect(union(false)).toHaveLength(3);
+    expect(union(false)).toHaveLength(4);
   });
 
   it('ProductChannelEvent: product keys and vc:search, hard', async () => {
@@ -157,6 +161,7 @@ describe('default purge rules', () => {
     expect(union(false)).toEqual([
       'Product:id:5',
       'ProductVariant:id:7',
+      'SearchResult:productId:5',
       'SearchResult:productVariantId:7',
       'vc:search',
     ]);
@@ -225,7 +230,6 @@ describe('default purge rules', () => {
 
   it.each([
     ['TaxRateEvent', TaxRateEvent],
-    ['ChannelEvent', ChannelEvent],
     ['ZoneEvent', ZoneEvent],
   ])('%s: type keys, hard', async (_n, Ctor) => {
     const { union, batches } = await run(new (Ctor as any)(ctx, { id: 1 }, 'updated'), Ctor);
@@ -234,8 +238,141 @@ describe('default purge rules', () => {
     expect(batches.every((b) => b.search === false)).toBe(true);
   });
 
+  it('ChannelEvent: type keys including Channel, hard', async () => {
+    const { union, batches } = await run(
+      new ChannelEvent(ctx, { id: 1 } as any, 'updated'),
+      ChannelEvent,
+    );
+    expect(union(false)).toEqual(['Channel', 'Product', 'ProductVariant', 'SearchResponse']);
+    expect(union(true)).toEqual([]);
+    expect(batches.every((b) => b.search === false)).toBe(true);
+  });
+
+  it('CountryEvent: Country type and entity keys, hard on delete', async () => {
+    const upd = await run(new CountryEvent(ctx, { id: 2 } as any, 'updated'), CountryEvent);
+    expect(upd.union(true)).toEqual(['Country', 'Country:id:2']);
+    expect(upd.union(false)).toEqual([]);
+    const del = await run(new CountryEvent(ctx, { id: 2 } as any, 'deleted'), CountryEvent);
+    expect(del.union(false)).toEqual(['Country', 'Country:id:2']);
+  });
+
+  it.each([
+    ['ProductOptionEvent', ProductOptionEvent, 'ProductOption'],
+    ['ProductOptionGroupEvent', ProductOptionGroupEvent, 'ProductOptionGroup'],
+  ])('%s: entity key, soft, hard on delete', async (_n, Ctor, type) => {
+    const upd = await run(new (Ctor as any)(ctx, { id: 6 }, 'updated'), Ctor);
+    expect(upd.union(true)).toEqual([`${type}:id:6`]);
+    expect(upd.batches.every((b) => b.search === false)).toBe(true);
+    const del = await run(new (Ctor as any)(ctx, { id: 6 }, 'deleted'), Ctor);
+    expect(del.union(false)).toEqual([`${type}:id:6`]);
+    expect(del.union(true)).toEqual([]);
+  });
+
+  it('CollectionEvent created: also q:collections', async () => {
+    const { union } = await run(
+      new CollectionEvent(ctx, { id: 3 } as any, 'created'),
+      CollectionEvent,
+    );
+    expect(union(true)).toEqual(['Collection:id:3', 'q:collections']);
+  });
+
+  it('FacetEvent created: also q:facets', async () => {
+    const { union } = await run(new FacetEvent(ctx, { id: 4 } as any, 'created'), FacetEvent);
+    expect(union(true)).toEqual(['Facet:id:4', 'q:facets']);
+  });
+
   it('every spec event class has a rule', () => {
-    expect(defaultPurgeRules).toHaveLength(13);
+    expect(defaultPurgeRules).toHaveLength(16);
+  });
+});
+
+describe('grouped search results (groupByProduct)', () => {
+  it('ProductVariantEvent also purges SearchResult:productId, flagged search', async () => {
+    const { union, batches } = await run(
+      new ProductVariantEvent(ctx, [{ id: 7, productId: 5 } as any], 'updated'),
+      ProductVariantEvent,
+    );
+    expect(union(true, true)).toEqual([
+      'SearchResult:productId:5',
+      'SearchResult:productVariantId:7',
+    ]);
+    expect(batches.find((b) => b.keys.includes('SearchResult:productId:5'))?.search).toBe(true);
+  });
+
+  it('ProductVariantChannelEvent also purges SearchResult:productId', async () => {
+    const { union } = await run(
+      new ProductVariantChannelEvent(ctx, { id: 7, productId: 5 } as any, 2, 'removed'),
+      ProductVariantChannelEvent,
+    );
+    expect(union(false, true)).toContain('SearchResult:productId:5');
+  });
+
+  it('StockMovementEvent also purges SearchResult:productId when the product is known', async () => {
+    const { union } = await run(
+      new StockMovementEvent(ctx, [
+        { productVariant: { id: 7, productId: 5 } } as any,
+        { productVariant: { id: 8, product: { id: 6 } } } as any,
+        { productVariant: { id: 9 } } as any,
+      ]),
+      StockMovementEvent,
+    );
+    expect(union(true, true)).toEqual([
+      'SearchResult:productId:5',
+      'SearchResult:productId:6',
+      'SearchResult:productVariantId:7',
+      'SearchResult:productVariantId:8',
+      'SearchResult:productVariantId:9',
+    ]);
+  });
+
+  it('a variant without a known product purges no SearchResult:productId', async () => {
+    const { union } = await run(
+      new ProductVariantEvent(ctx, [{ id: 7 } as any], 'updated'),
+      ProductVariantEvent,
+    );
+    expect(union(true).some((k) => k.startsWith('SearchResult:productId'))).toBe(false);
+  });
+});
+
+describe('enabled changes', () => {
+  it('ProductEvent updated with input.enabled also purges q:products and vc:search', async () => {
+    const { union, batches } = await run(
+      new ProductEvent(ctx, { id: 5 } as any, 'updated', { id: 5, enabled: false }),
+      ProductEvent,
+    );
+    expect(union(true)).toEqual([
+      'Product:id:5',
+      'SearchResult:productId:5',
+      'q:products',
+      'vc:search',
+    ]);
+    expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
+  });
+
+  it('ProductEvent updated without input.enabled does not', async () => {
+    const { union } = await run(
+      new ProductEvent(ctx, { id: 5 } as any, 'updated', { id: 5, customFields: {} }),
+      ProductEvent,
+    );
+    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5']);
+  });
+
+  it('ProductVariantEvent updated with input.enabled also purges q:products and vc:search', async () => {
+    const { union, batches } = await run(
+      new ProductVariantEvent(ctx, [{ id: 7, productId: 5 } as any], 'updated', [
+        { id: 7, enabled: true },
+      ]),
+      ProductVariantEvent,
+    );
+    expect(union(true)).toContain('q:products');
+    expect(union(true, true)).toContain('vc:search');
+    expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
+    const plain = await run(
+      new ProductVariantEvent(ctx, [{ id: 7, productId: 5 } as any], 'updated', [{ id: 7 }]),
+      ProductVariantEvent,
+    );
+    expect(plain.union(true)).not.toContain('q:products');
+    expect(plain.union(true)).not.toContain('vc:search');
   });
 });
 

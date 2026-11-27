@@ -8,3 +8,7 @@ export type {
   PurgeMode,
   ResolvedOptions,
 } from './options';
+export { defaultPurgeRules } from './purge/default-purge-rules';
+export { entityKey, typeKey, vcKey } from './purge/keys';
+export { PurgeRule } from './purge/purge-rule';
+export type { PurgeBatch, PurgeRuleConfig } from './purge/purge-rule';

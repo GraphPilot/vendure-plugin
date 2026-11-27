@@ -6,6 +6,8 @@ import {
   DEFAULT_SEARCH_REPURGE_DELAY_MS,
   DEFAULT_SWR,
 } from './constants';
+import { defaultPurgeRules } from './purge/default-purge-rules';
+import type { PurgeRule } from './purge/purge-rule';
 
 export type PurgeMode = 'send' | 'log-only';
 export type GuardMode = 'off' | 'shadow' | 'enforce';
@@ -27,8 +29,7 @@ export interface GraphPilotPluginOptions {
   requireSignature?: boolean;
   bypassPaths?: string[];
   logOnly?: boolean;
-  /** Placeholder, narrowed to a PurgeRule type in a later task. */
-  purgeRules?: unknown[];
+  purgeRules?: PurgeRule[];
   bufferTimeMs?: number;
   searchRepurgeDelayMs?: number;
   apiBaseUrl?: string;
@@ -42,7 +43,7 @@ export interface ResolvedOptions {
   signingKeys: string[];
   requireSignature: boolean;
   bypassPaths: string[];
-  purgeRules: unknown[];
+  purgeRules: PurgeRule<any>[];
   bufferTimeMs: number;
   searchRepurgeDelayMs: number;
   apiBaseUrl: string;
@@ -98,7 +99,7 @@ export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions 
     signingKeys,
     requireSignature,
     bypassPaths: input.bypassPaths ?? [],
-    purgeRules: input.purgeRules ?? [],
+    purgeRules: input.purgeRules ?? defaultPurgeRules,
     bufferTimeMs: input.bufferTimeMs ?? DEFAULT_BUFFER_TIME_MS,
     searchRepurgeDelayMs: input.searchRepurgeDelayMs ?? DEFAULT_SEARCH_REPURGE_DELAY_MS,
     apiBaseUrl: input.apiBaseUrl ?? DEFAULT_API_BASE_URL,

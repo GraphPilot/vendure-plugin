@@ -62,7 +62,7 @@ describe('resolveOptions', () => {
     expect(r.exportDir).toBe('./graphpilot');
     expect(r.apiBaseUrl).toBe('https://api.graphpilot.io');
     expect(r.bypassPaths).toEqual([]);
-    expect(r.purgeRules).toEqual([]);
+    expect(r.purgeRules.length).toBeGreaterThan(0);
     expect(r.cache.defaults).toEqual({ maxAge: 3600, swr: 86400 });
     expect(r.cache.overrides).toEqual({});
     expect(r.cache.allowCustomPricing).toBe(false);

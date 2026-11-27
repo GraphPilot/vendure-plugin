@@ -1,0 +1,76 @@
+import { Logger } from '@vendure/core';
+import { Subject } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveOptions } from '../src/options';
+import { PurgeRule } from '../src/purge/purge-rule';
+import { PurgeService } from '../src/purge/purge.service';
+
+class FakeEvent {}
+
+function setup(purge: (b: { keys: string[]; soft: boolean }) => Promise<void>) {
+  const subject = new Subject<FakeEvent>();
+  const rule = new PurgeRule<any>({
+    eventType: FakeEvent as any,
+    handler: () => [{ keys: ['k1'], soft: true, search: true }],
+  });
+  const options = resolveOptions({
+    purgeRules: [rule],
+    bufferTimeMs: 10,
+    searchRepurgeDelayMs: 50,
+  });
+  const eventBus = { ofType: () => subject } as any;
+  const service = new PurgeService(options, eventBus, {} as any);
+  (service as any).client = { purge, healthy: true };
+  service.onApplicationBootstrap();
+  return { service, subject };
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('PurgeService', () => {
+  it('schedules no re-purge when shutdown happens while a purge is in flight', async () => {
+    let release!: () => void;
+    const calls: string[][] = [];
+    const { service, subject } = setup(async (b) => {
+      calls.push(b.keys);
+      await new Promise<void>((r) => (release = r));
+    });
+    subject.next(new FakeEvent());
+    await wait(30);
+    expect(calls).toHaveLength(1);
+    service.onApplicationShutdown();
+    release();
+    await wait(120);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('logs a rejecting client and flushForTests still resolves', async () => {
+    const error = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const { service, subject } = setup(() => Promise.reject(new Error('boom')));
+    subject.next(new FakeEvent());
+    await expect(service.flushForTests()).resolves.toBeUndefined();
+    await wait(20);
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('boom'), expect.any(String));
+    service.onApplicationShutdown();
+  });
+
+  it('logs a handler that returns a non-iterable instead of throwing', async () => {
+    const error = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    const subject = new Subject<FakeEvent>();
+    const options = resolveOptions({
+      purgeRules: [new PurgeRule<any>({ eventType: FakeEvent as any, handler: () => 42 as any })],
+    });
+    const service = new PurgeService(options, { ofType: () => subject } as any, {} as any);
+    service.onApplicationBootstrap();
+    subject.next(new FakeEvent());
+    await expect(service.flushForTests()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
+    service.onApplicationShutdown();
+  });
+});

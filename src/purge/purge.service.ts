@@ -27,6 +27,7 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
   private readonly subscriptions: Subscription[] = [];
   private readonly inflight = new Set<Promise<void>>();
   private readonly repurges = new Set<PendingRepurge>();
+  private closed = false;
 
   constructor(
     @Inject(GRAPHPILOT_OPTIONS) private readonly options: ResolvedOptions,
@@ -52,12 +53,14 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
             () => this.track(this.flushRule(state)),
             rule.bufferTimeMs ?? this.options.bufferTimeMs,
           );
+          state.timer.unref?.();
         }),
       );
     }
   }
 
   onApplicationShutdown(): void {
+    this.closed = true;
     this.subscriptions.forEach((s) => s.unsubscribe());
     this.subscriptions.length = 0;
     for (const state of this.states) {
@@ -102,8 +105,15 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
   }
 
   private track(p: Promise<void>): void {
-    this.inflight.add(p);
-    void p.finally(() => this.inflight.delete(p));
+    const guarded: Promise<void> = p
+      .catch((e) => {
+        Logger.error(
+          `GraphPilot purge failed unexpectedly: ${e instanceof Error ? e.message : String(e)}`,
+          LOGGER_CTX,
+        );
+      })
+      .finally(() => this.inflight.delete(guarded));
+    this.inflight.add(guarded);
   }
 
   private async flushRule(state: RuleState): Promise<void> {
@@ -113,9 +123,19 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
     state.events = [];
     if (events.length === 0) return;
 
-    let batches: PurgeBatch[];
+    const merged = new Map<boolean, Set<string>>();
+    const searchKeys = new Set<string>();
     try {
-      batches = await state.rule.handler(events, { injector: new Injector(this.moduleRef) });
+      const batches: PurgeBatch[] = await state.rule.handler(events, {
+        injector: new Injector(this.moduleRef),
+      });
+      if (this.closed) return;
+      for (const batch of batches) {
+        let set = merged.get(batch.soft);
+        if (!set) merged.set(batch.soft, (set = new Set()));
+        batch.keys.forEach((k) => set.add(k));
+        if (batch.search) batch.keys.forEach((k) => searchKeys.add(k));
+      }
     } catch (e) {
       Logger.error(
         `GraphPilot purge rule for ${state.rule.eventType.name} failed: ${
@@ -126,23 +146,16 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
       return;
     }
 
-    const merged = new Map<boolean, Set<string>>();
-    const searchKeys = new Set<string>();
-    for (const batch of batches) {
-      let set = merged.get(batch.soft);
-      if (!set) merged.set(batch.soft, (set = new Set()));
-      batch.keys.forEach((k) => set.add(k));
-      if (batch.search) batch.keys.forEach((k) => searchKeys.add(k));
-    }
-
     await Promise.all(
       [...merged].map(([soft, keys]) => this.client.purge({ keys: [...keys], soft })),
     );
 
+    if (this.closed) return;
     if (searchKeys.size > 0) this.scheduleRepurge([...searchKeys]);
   }
 
   private scheduleRepurge(keys: string[]): void {
+    if (this.closed) return;
     const entry: PendingRepurge = {
       keys,
       timer: setTimeout(() => {
@@ -150,6 +163,7 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
         this.track(this.client.purge({ keys, soft: true }));
       }, this.options.searchRepurgeDelayMs),
     };
+    entry.timer.unref?.();
     this.repurges.add(entry);
   }
 }

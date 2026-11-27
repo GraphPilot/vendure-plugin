@@ -38,6 +38,18 @@ describe('runtime dependency tags', () => {
     expect(res.headers.get('cache-control')).toBeNull();
   });
 
+  it('answers a search for a non-Latin slug with 200 and an encoded tag', async () => {
+    const res = await post(
+      env.shopClient,
+      'shop-api',
+      `{ search(input: { collectionSlug: "日本 a,b" }) { totalItems } }`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('surrogate-key')).toBe(
+      'vc:search vc:collection-slug:%E6%97%A5%E6%9C%AC%20a%2Cb',
+    );
+  });
+
   it('does not tag a Shop API mutation', async () => {
     const res = await post(
       env.shopClient,

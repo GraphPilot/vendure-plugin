@@ -6,9 +6,14 @@ import type {
   OperationDefinitionNode,
   SelectionSetNode,
 } from 'graphql';
+import { Logger } from '@vendure/core';
+import { LOGGER_CTX } from '../constants';
 import { vcKey } from '../purge/keys';
 
 type Vars = Record<string, unknown>;
+
+/** Most dependency keys one response is tagged with; a query naming more drops the rest. */
+export const MAX_TAG_KEYS = 64;
 
 function isId(value: unknown): value is string | number {
   return (typeof value === 'string' && value !== '') || typeof value === 'number';
@@ -115,5 +120,13 @@ export function dependencyKeys(
           : [];
     for (const key of found) keys.add(key);
   }
-  return [...keys];
+  const all = [...keys];
+  if (all.length > MAX_TAG_KEYS) {
+    Logger.debug(
+      `GraphPilot tagged a Shop API response with the first ${MAX_TAG_KEYS} of ${all.length} dependency keys; the rest were dropped.`,
+      LOGGER_CTX,
+    );
+    return all.slice(0, MAX_TAG_KEYS);
+  }
+  return all;
 }

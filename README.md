@@ -370,6 +370,12 @@ does not pass it on to the client):
 These keys are what the purge rules above send, so a search filtered by a collection is refreshed
 when the collection's contents change, even if the cached result was empty.
 
+The values come from the request, so `vcKey` keeps only visible ASCII (except `,` and `%`) as it
+is and percent-encodes everything else as UTF-8: the slug `日本` gives
+`vc:collection-slug:%E6%97%A5%E6%9C%AC`, and a space or comma cannot add a key. The purge rules
+use the same function, so the keys still match. A response gets at most 64 of these keys; a query
+naming more drops the rest (logged at debug level).
+
 ## Origin guard
 
 With a `signingKey`, the plugin checks GraphPilot's request signature on the Shop API path only.

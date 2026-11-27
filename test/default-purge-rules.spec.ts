@@ -49,6 +49,21 @@ describe('keys', () => {
     expect(vcKey('search')).toBe('vc:search');
     expect(typeKey('Product')).toBe('Product');
   });
+
+  it('percent-encodes vc key values that are not visible ASCII or contain a comma', () => {
+    expect(vcKey('collection-slug', '日本')).toBe('vc:collection-slug:%E6%97%A5%E6%9C%AC');
+    expect(vcKey('collection-slug', 'a b,c\n')).toBe('vc:collection-slug:a%20b%2Cc%0A');
+    expect(vcKey('collection-slug', 'shoes')).toBe('vc:collection-slug:shoes');
+    expect(vcKey('facet-value', 9)).toBe('vc:facet-value:9');
+  });
+
+  it('CollectionModificationEvent purges a non-Latin slug under the key tagging emits', async () => {
+    const { union } = await run(
+      new CollectionModificationEvent(ctx, { id: 3, slug: '日本' } as any, [1]),
+      CollectionModificationEvent,
+    );
+    expect(union(true)).toContain('vc:collection-slug:%E6%97%A5%E6%9C%AC');
+  });
 });
 
 describe('PurgeRule', () => {

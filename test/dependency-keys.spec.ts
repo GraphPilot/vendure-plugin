@@ -1,6 +1,6 @@
 import { gql } from 'graphql-tag';
 import { describe, expect, it } from 'vitest';
-import { dependencyKeys } from '../src/tagging/dependency-keys';
+import { dependencyKeys, MAX_TAG_KEYS } from '../src/tagging/dependency-keys';
 import { mergeKeys, isUnderPath } from '../src/tagging/tagging.apollo-plugin';
 
 describe('dependencyKeys', () => {
@@ -179,6 +179,54 @@ describe('dependencyKeys', () => {
     expect(dependencyKeys(q, {}, 'B')).toEqual(['vc:collection:7']);
     expect(dependencyKeys(q, {}, 'Nope')).toEqual([]);
     expect(dependencyKeys(q, {})).toEqual([]);
+  });
+
+  describe('values from client input', () => {
+    const search = gql`
+      query Q($input: SearchInput!) {
+        search(input: $input) {
+          totalItems
+        }
+      }
+    `;
+    const keysFor = (input: Record<string, unknown>) => dependencyKeys(search, { input });
+
+    it.each([
+      ['a non-Latin slug', '日本', 'vc:collection-slug:%E6%97%A5%E6%9C%AC'],
+      ['a newline', 'a\nb', 'vc:collection-slug:a%0Ab'],
+      ['a space', 'a b', 'vc:collection-slug:a%20b'],
+      ['a comma', 'a,b', 'vc:collection-slug:a%2Cb'],
+      ['a percent sign', '50%', 'vc:collection-slug:50%25'],
+      ['a Latin-1 character', 'café', 'vc:collection-slug:caf%C3%A9'],
+    ])('percent-encodes %s', (_name, slug, key) => {
+      expect(keysFor({ collectionSlug: slug })).toEqual(['vc:search', key]);
+    });
+
+    it('keeps visible ASCII values as they are', () => {
+      expect(keysFor({ collectionSlug: 'shoes-2024_x.y~!' })).toEqual([
+        'vc:search',
+        'vc:collection-slug:shoes-2024_x.y~!',
+      ]);
+    });
+
+    it('encodes ids and facet value ids too, so no value can add a key', () => {
+      expect(
+        keysFor({ collectionId: '1 vc:search', facetValueIds: ['2,3'], facetValueFilters: [] }),
+      ).toEqual(['vc:search', 'vc:collection:1%20vc:search', 'vc:facet-value:2%2C3']);
+    });
+
+    it('produces only header-safe keys', () => {
+      const keys = keysFor({ collectionSlug: '\u0000\r\n日本 ,ÿ\u{1F600}' });
+      for (const key of keys) expect(key).toMatch(/^[\x21-\x7e]+$/);
+      expect(keys.join(' ')).not.toMatch(/,/);
+    });
+
+    it(`caps the keys per response at ${MAX_TAG_KEYS}`, () => {
+      const ids = Array.from({ length: 200 }, (_, i) => String(i));
+      const keys = keysFor({ facetValueIds: ids });
+      expect(keys).toHaveLength(MAX_TAG_KEYS);
+      expect(keys[0]).toBe('vc:search');
+    });
   });
 });
 

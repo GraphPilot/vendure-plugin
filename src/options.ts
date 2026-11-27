@@ -17,8 +17,14 @@ export interface CacheOptions {
   defaults?: { maxAge: number; swr: number };
   overrides?: Record<string, { maxAge: number; swr?: number }>;
   release?: string[];
+  /**
+   * Channel tokens the edge caches. Requests with another token (query parameter or header)
+   * bypass the GraphPilot cache. Empty: every token gets its own cache variant.
+   */
   channels?: string[];
+  /** Values of the `languageCode` query parameter the edge caches; others bypass the cache. */
   languages?: string[];
+  /** Values of the `currencyCode` query parameter the edge caches; others bypass the cache. */
   currencies?: string[];
   allowCustomPricing?: boolean;
 }

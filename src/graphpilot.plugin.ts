@@ -9,9 +9,9 @@ import {
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
 import { driftCheckLog, shouldRunDriftCheck } from './drift/run-drift-check';
-import { registerOriginGuard } from './guard/register-origin-guard';
+import { originGuardWarning, registerOriginGuard } from './guard/register-origin-guard';
 import { PurgeService } from './purge/purge.service';
-import { createTaggingPlugin } from './tagging/tagging.apollo-plugin';
+import { createTaggingPlugin, isTaggingPlugin } from './tagging/tagging.apollo-plugin';
 import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './options';
 
 @VendurePlugin({
@@ -24,18 +24,21 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
     PurgeService,
   ],
   configuration: (config) => {
-    config.apiOptions.apolloServerPlugins = [
-      ...(config.apiOptions.apolloServerPlugins ?? []),
-      createTaggingPlugin(() => config.apiOptions.shopApiPath),
-    ];
-    const options = GraphPilotPlugin.resolvedOptions;
-    if (options) registerOriginGuard(config, options);
+    const plugins = config.apiOptions.apolloServerPlugins ?? [];
+    if (!plugins.some(isTaggingPlugin)) {
+      config.apiOptions.apolloServerPlugins = [
+        ...plugins,
+        createTaggingPlugin(() => config.apiOptions.shopApiPath),
+      ];
+    }
+    registerOriginGuard(config, GraphPilotPlugin.resolvedOptions);
     return config;
   },
   compatibility: '^3.6.0',
 })
 export class GraphPilotPlugin implements OnApplicationBootstrap {
-  static resolvedOptions: ResolvedOptions;
+  /** Set by `init()`; without it the plugin runs with the defaults (log-only, guard off). */
+  static resolvedOptions: ResolvedOptions = resolveOptions({});
 
   /** The drift check started at bootstrap; settles once it logged its warning, if any. */
   driftCheck: Promise<void> = Promise.resolve();
@@ -52,7 +55,11 @@ export class GraphPilotPlugin implements OnApplicationBootstrap {
   }
 
   onApplicationBootstrap(): void {
-    for (const warning of this.options.warnings) {
+    const guardWarning = originGuardWarning(
+      this.configService.apiOptions.shopApiPath,
+      this.options,
+    );
+    for (const warning of [...this.options.warnings, ...(guardWarning ? [guardWarning] : [])]) {
       Logger.warn(warning, LOGGER_CTX);
     }
     if (!shouldRunDriftCheck(this.options, this.processContext.isWorker)) return;

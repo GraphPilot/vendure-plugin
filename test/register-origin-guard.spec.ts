@@ -1,6 +1,6 @@
 import type { RuntimeVendureConfig } from '@vendure/core';
 import { describe, expect, it } from 'vitest';
-import { registerOriginGuard } from '../src/guard/register-origin-guard';
+import { originGuardWarning, registerOriginGuard } from '../src/guard/register-origin-guard';
 import { resolveOptions } from '../src/options';
 
 function config(shopApiPath: string, middleware: unknown[] = []) {
@@ -29,11 +29,29 @@ describe('registerOriginGuard', () => {
     expect(c.apiOptions.middleware).toHaveLength(0);
   });
 
-  it.each(['/', '', '//'])('does not mount on the root path %j and warns', (shopApiPath) => {
-    const c = config(shopApiPath);
-    const options = resolveOptions({ signingKey: 'k', requireSignature: true });
+  it.each(['/', '', '//'])(
+    'does not mount on the root path %j, and leaves the warning to bootstrap',
+    (shopApiPath) => {
+      const c = config(shopApiPath);
+      const options = resolveOptions({ signingKey: 'k', requireSignature: true });
+      const before = [...options.warnings];
+      registerOriginGuard(c, options);
+      expect(c.apiOptions.middleware).toHaveLength(0);
+      expect(options.warnings).toEqual(before);
+      expect(originGuardWarning(shopApiPath, options)).toContain('origin guard is not active');
+    },
+  );
+
+  it('has no guard warning for a Shop API path or when the guard is off', () => {
+    expect(originGuardWarning('shop-api', resolveOptions({ signingKey: 'k' }))).toBeUndefined();
+    expect(originGuardWarning('/', resolveOptions({}))).toBeUndefined();
+  });
+
+  it('mounts the guard once when called twice on the same config', () => {
+    const c = config('shop-api');
+    const options = resolveOptions({ signingKey: 'k' });
     registerOriginGuard(c, options);
-    expect(c.apiOptions.middleware).toHaveLength(0);
-    expect(options.warnings.some((w) => w.includes('origin guard is not active'))).toBe(true);
+    registerOriginGuard(c, options);
+    expect(c.apiOptions.middleware).toHaveLength(1);
   });
 });

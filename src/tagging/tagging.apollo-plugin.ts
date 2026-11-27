@@ -2,6 +2,12 @@ import type { ApolloServerPlugin } from '@apollo/server';
 import { dependencyKeys } from './dependency-keys';
 
 const HEADER = 'Surrogate-Key';
+const TAGGING_MARK = Symbol('graphpilot.tagging');
+
+/** Whether an Apollo plugin is the one `createTaggingPlugin` made, so it is added only once. */
+export function isTaggingPlugin(plugin: unknown): boolean {
+  return typeof plugin === 'object' && plugin !== null && TAGGING_MARK in plugin;
+}
 
 /** True when `path` is the API path or below it, ignoring query string. */
 export function isUnderPath(requestPath: string, apiPath: string): boolean {
@@ -22,7 +28,7 @@ export function mergeKeys(existing: string | undefined, keys: string[]): string 
  * API-type signal to them, so the Shop API is recognised by request path.
  */
 export function createTaggingPlugin(getShopApiPath: () => string): ApolloServerPlugin {
-  return {
+  const plugin: ApolloServerPlugin = {
     async requestDidStart() {
       return {
         async willSendResponse(ctx) {
@@ -54,4 +60,5 @@ export function createTaggingPlugin(getShopApiPath: () => string): ApolloServerP
       };
     },
   };
+  return Object.assign(plugin, { [TAGGING_MARK]: true });
 }

@@ -174,6 +174,14 @@ describe('origin guard in enforce mode', () => {
     expect(res.status).not.toBe(401);
   });
 
+  it('refuses a signed request with a repeated channel token parameter with 400', async () => {
+    const path = '/shop-api?vendure-token=a&vendure-token=b';
+    const res = await send(path, { headers: signedHeaders('POST', path, BODY) });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { errors: { extensions: { code: string } }[] };
+    expect(body.errors[0].extensions.code).toBe('GRAPHPILOT_DUPLICATE_PARAMETER');
+  });
+
   it('does not guard the Admin API', async () => {
     const res = await send('/admin-api');
     expect(res.status).toBe(200);

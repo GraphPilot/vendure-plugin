@@ -19,7 +19,8 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   `@invalidate` support.
 - Responses are partitioned by channel token (query parameter or header), `languageCode` and
   `currencyCode`. `cache.channels`, `cache.languages` and `cache.currencies` limit the cached
-  values; other values bypass the cache.
+  values; other values bypass the cache. A Shop API request that repeats one of these query
+  parameters gets `400` with code `GRAPHPILOT_DUPLICATE_PARAMETER`.
 - Purges on Vendure events (products, variants, stock, collections, facets, product options and
   option groups, assets, countries, tax rates, channels, zones), buffered for `bufferTimeMs`
   (default 2000), soft by default, at most 1000 keys per call, retried on network errors, `408`,

@@ -9,6 +9,7 @@ import {
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
 import { driftCheckLog, shouldRunDriftCheck } from './drift/run-drift-check';
+import { registerDuplicateParameterCheck } from './guard/duplicate-parameter.middleware';
 import { originGuardWarning, registerOriginGuard } from './guard/register-origin-guard';
 import { PurgeService } from './purge/purge.service';
 import { createTaggingPlugin, isTaggingPlugin } from './tagging/tagging.apollo-plugin';
@@ -32,6 +33,8 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
       ];
     }
     registerOriginGuard(config, GraphPilotPlugin.resolvedOptions);
+    // Registered last, so it is prepended before the guard and runs first.
+    registerDuplicateParameterCheck(config);
     return config;
   },
   compatibility: '^3.6.0',

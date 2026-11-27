@@ -50,6 +50,35 @@ describe('runtime dependency tags', () => {
     );
   });
 
+  it('refuses a repeated languageCode with 400 without a guard configured', async () => {
+    const res = await env.shopClient.fetch(
+      'http://localhost:3050/shop-api?languageCode=de&languageCode=xx',
+      { method: 'POST', body: JSON.stringify({ query: QUERY }) },
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      errors: [
+        {
+          message: 'Query parameter languageCode appears more than once',
+          extensions: { code: 'GRAPHPILOT_DUPLICATE_PARAMETER', parameter: 'languageCode' },
+        },
+      ],
+    });
+    const once = await env.shopClient.fetch('http://localhost:3050/shop-api?languageCode=en', {
+      method: 'POST',
+      body: JSON.stringify({ query: QUERY }),
+    });
+    expect(once.status).toBe(200);
+  });
+
+  it('does not check the Admin API for repeated parameters', async () => {
+    const res = await env.adminClient.fetch(
+      'http://localhost:3050/admin-api?languageCode=en&languageCode=xx',
+      { method: 'POST', body: JSON.stringify({ query: QUERY }) },
+    );
+    expect(res.status).toBe(200);
+  });
+
   it('does not tag a Shop API mutation', async () => {
     const res = await post(
       env.shopClient,

@@ -17,7 +17,13 @@ const optionsProvider = () =>
 
 function config(shopApiPath = 'shop-api') {
   return {
-    apiOptions: { shopApiPath, middleware: [], apolloServerPlugins: [] },
+    apiOptions: {
+      shopApiPath,
+      adminApiPath: 'admin-api',
+      channelTokenKey: 'vendure-token',
+      middleware: [],
+      apolloServerPlugins: [],
+    },
   } as unknown as RuntimeVendureConfig;
 }
 
@@ -63,7 +69,16 @@ describe('GraphPilotPlugin origin guard warning', () => {
     const c = config('shop-api');
     configure(c);
     configure(c);
-    expect(c.apiOptions.middleware).toHaveLength(1);
+    // the duplicate parameter check first, then the guard
+    expect(c.apiOptions.middleware).toHaveLength(2);
     expect(c.apiOptions.apolloServerPlugins).toHaveLength(1);
+  });
+
+  it('mounts the duplicate parameter check even with the guard off', () => {
+    GraphPilotPlugin.init({});
+    const c = config('shop-api');
+    configure(c);
+    expect(c.apiOptions.middleware).toHaveLength(1);
+    expect(c.apiOptions.middleware[0]).toMatchObject({ route: '/shop-api', beforeListen: true });
   });
 });

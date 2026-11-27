@@ -219,8 +219,12 @@ cache.
 variant. With them, a request with an unlisted value bypasses the cache (it is still answered by
 Vendure), so the number of variants is bounded by your lists.
 
-If a request repeats one of these query parameters, the edge reads the first value. Storefronts
-send each at most once.
+**Repeated parameters are refused.** The edge files a response under the first value of a
+repeated query parameter, while Vendure does not read a repeated parameter as that value. So the
+plugin answers a Shop API request that repeats `languageCode`, `currencyCode` or the
+`channelTokenKey` parameter with `400` and
+`{"errors":[{"message":"Query parameter <name> appears more than once","extensions":{"code":"GRAPHPILOT_DUPLICATE_PARAMETER","parameter":"<name>"}}]}`,
+whether or not the origin guard is on. GraphPilot does not store a `4xx` response by default.
 
 `channelTokenKey` must not be `x-vc-channel`, `x-vc-language` or `x-vc-currency`, and may only
 contain letters, digits, `_`, `-` and `.`; the export refuses it otherwise.

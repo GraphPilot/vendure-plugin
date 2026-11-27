@@ -13,7 +13,7 @@ import {
   TaxRateEvent,
   ZoneEvent,
 } from '@vendure/core';
-import type { ID } from '@vendure/core';
+import type { ID, Type, VendureEvent } from '@vendure/core';
 import { entityKey, typeKey, vcKey } from './keys';
 import { PurgeBatch, PurgeRule } from './purge-rule';
 
@@ -160,6 +160,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       const b = new BatchBuilder();
       for (const e of events) {
         const soft = e.type !== 'deleted';
+        // FacetValue keys are only emitted when facet.values is loaded on the event entity.
         b.add(soft, [entityKey('Facet', 'id', e.entity.id)]);
         for (const v of e.entity.values ?? []) facetValueKeys(b, soft, v.id);
       }
@@ -189,10 +190,10 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
         )
         .build(),
   }),
-  ...[TaxRateEvent, ChannelEvent, ZoneEvent].map(
+  ...([TaxRateEvent, ChannelEvent, ZoneEvent] as Type<VendureEvent>[]).map(
     (eventType) =>
       new PurgeRule({
-        eventType: eventType as any,
+        eventType,
         handler: () => new BatchBuilder().add(false, typeKeys).build(),
       }),
   ),

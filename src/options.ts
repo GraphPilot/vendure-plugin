@@ -29,7 +29,7 @@ export interface GraphPilotPluginOptions {
   requireSignature?: boolean;
   bypassPaths?: string[];
   logOnly?: boolean;
-  purgeRules?: PurgeRule[];
+  purgeRules?: PurgeRule<any>[];
   bufferTimeMs?: number;
   searchRepurgeDelayMs?: number;
   apiBaseUrl?: string;

@@ -5,6 +5,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.spec.ts', 'e2e/**/*.e2e-spec.ts'],
     environment: 'node',
+    testTimeout: 30_000,
+    hookTimeout: 120_000,
   },
   plugins: [
     // SWC is required for decorator metadata, which esbuild does not emit.

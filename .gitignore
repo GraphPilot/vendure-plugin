@@ -4,3 +4,5 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 .superpowers/
+e2e/__data__/
+.vendure/

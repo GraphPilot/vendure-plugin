@@ -2,6 +2,7 @@ import { Inject } from '@nestjs/common';
 import { Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
+import { PurgeService } from './purge/purge.service';
 import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './options';
 
 @VendurePlugin({
@@ -11,6 +12,7 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
       provide: GRAPHPILOT_OPTIONS,
       useFactory: () => GraphPilotPlugin.resolvedOptions,
     },
+    PurgeService,
   ],
   compatibility: '^3.6.0',
 })

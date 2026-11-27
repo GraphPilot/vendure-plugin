@@ -20,9 +20,10 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
 - Responses are partitioned by channel token (query parameter or header), `languageCode` and
   `currencyCode`. `cache.channels`, `cache.languages` and `cache.currencies` limit the cached
   values; other values bypass the cache.
-- Purges on Vendure events (products, variants, stock, collections, facets, assets, tax rates,
-  channels, zones), buffered for `bufferTimeMs` (default 2000), soft by default, at most 1000 keys
-  per call, retried on network errors and `5xx`. Search-related keys get a second soft purge
+- Purges on Vendure events (products, variants, stock, collections, facets, product options and
+  option groups, assets, countries, tax rates, channels, zones), buffered for `bufferTimeMs`
+  (default 2000), soft by default, at most 1000 keys per call, retried on network errors, `408`,
+  `429` and `5xx` (honoring `Retry-After`). Search-related keys get a second soft purge
   after `searchRepurgeDelayMs` (default 30000). Rules are replaceable through `purgeRules`.
 - `Surrogate-Key` tags on Shop API `search` and `collection` responses for the collections,
   facet values and search index they depend on.

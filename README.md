@@ -326,10 +326,12 @@ moment after the event. So every search-related key (`SearchResult:*`, `vc:searc
 `vc:facet-value:*`) is purged twice: with the event, and again, soft, after
 `searchRepurgeDelayMs` (default 30 s).
 
-**Failures.** A purge that fails with a network error or a `5xx` is retried after 1, 4 and 16
-seconds; a `4xx` is not retried. Each failure is logged once with plain advice: `401` names
-`GRAPHPILOT_API_KEY`, `403` the missing `cache:purge` permission, `404` `GRAPHPILOT_SERVICE_ID`.
-Keys longer than 1024 characters are dropped with a warning.
+**Failures.** A purge that fails with a network error, `408`, `429` or a `5xx` is retried up to
+three times: after the `Retry-After` the response carries (seconds or an HTTP date, at most 60
+seconds), otherwise after 1, 4 and 16 seconds. Other `4xx` responses are not retried. Each
+failure is logged once with plain advice: `401` names `GRAPHPILOT_API_KEY`, `403` the missing
+`cache:purge` permission, `404` `GRAPHPILOT_SERVICE_ID`. Empty keys and keys longer than 1024
+characters are dropped (the long ones with a warning).
 
 ### Custom rules
 

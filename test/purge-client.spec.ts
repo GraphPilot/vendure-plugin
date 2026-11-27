@@ -125,6 +125,84 @@ describe('PurgeClient', () => {
     expect(client.healthy).toBe(true);
   });
 
+  it('drops empty keys, and sends nothing when only empty keys are left', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['', 'vc:a', ''], soft: false });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as any)[1].body).keys).toEqual(['vc:a']);
+    await client.purge({ keys: [''], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([408, 429])('retries %i with the backoff when there is no Retry-After', async (code) => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(status(code)).mockResolvedValue(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([1000]);
+    expect(error).not.toHaveBeenCalled();
+    expect(client.healthy).toBe(true);
+  });
+
+  it('gives up on 429 after 3 retries', async () => {
+    const fetchImpl = vi.fn(async () => status(429));
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(client.healthy).toBe(false);
+  });
+
+  const withRetryAfter = (code: number, value: string) =>
+    new Response('{}', { status: code, headers: { 'retry-after': value } });
+
+  it.each([
+    ['seconds on 429', 429, '7', 7000],
+    ['seconds on 503', 503, '5', 5000],
+    ['seconds, capped at 60 s', 429, '3600', 60000],
+    ['zero seconds', 429, '0', 0],
+  ])('honors Retry-After in %s', async (_n, code, value, expected) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(withRetryAfter(code, value))
+      .mockResolvedValue(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([expected]);
+  });
+
+  it('honors Retry-After as an HTTP date, capped at 60 s', async () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(withRetryAfter(429, new Date(now + 20_000).toUTCString()))
+      .mockResolvedValueOnce(withRetryAfter(429, new Date(now + 600_000).toUTCString()))
+      .mockResolvedValueOnce(withRetryAfter(429, new Date(now - 5_000).toUTCString()))
+      .mockResolvedValue(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([20000, 60000, 0]);
+  });
+
+  it('falls back to the backoff for an unreadable Retry-After', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(withRetryAfter(429, 'soon'))
+      .mockResolvedValue(ok());
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([1000]);
+  });
+
+  it('does not retry other 4xx', async () => {
+    const fetchImpl = vi.fn(async () => status(400));
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['vc:a'], soft: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it('never rejects, even if fetch throws synchronously', async () => {
     const fetchImpl = vi.fn(() => {
       throw new Error('boom');

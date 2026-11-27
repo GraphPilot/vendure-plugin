@@ -5,10 +5,39 @@ import { describePurgeError } from './purge-errors';
 
 const MAX_KEY_LENGTH = 1024;
 const RETRY_DELAYS_MS = [1000, 4000, 16000];
+const MAX_RETRY_AFTER_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 5000;
 
 type Sleep = (ms: number) => Promise<void>;
 type Outcome = { ok: true } | { ok: false; message: string };
+type RequestOutcome =
+  { ok: true } | { ok: false; status?: number; message: string; retryAfterMs?: number };
+
+/** Whether a failed request is worth sending again: no answer, `408`, `429` or `5xx`. */
+function isRetryable(status: number | undefined): boolean {
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * Reads `Retry-After` (delay in seconds or an HTTP date) as milliseconds, capped at 60 s.
+ * `undefined` when the header is missing or unreadable.
+ */
+export function parseRetryAfter(
+  value: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (value === null) return undefined;
+  const trimmed = value.trim();
+  let ms: number;
+  if (/^[0-9]+$/.test(trimmed)) {
+    ms = Number(trimmed) * 1000;
+  } else {
+    const date = Date.parse(trimmed);
+    if (Number.isNaN(date)) return undefined;
+    ms = Math.max(0, date - now);
+  }
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
 /** Result of `purgeOnce`: `status` is the HTTP status when GraphPilot answered. */
 export type OnceOutcome = { ok: true } | { ok: false; status?: number; message: string };
 
@@ -59,7 +88,8 @@ export class PurgeClient {
   }
 
   private prepareKeys(input: string[]): string[] {
-    const unique = [...new Set(input)];
+    // An empty key would get the whole chunk refused.
+    const unique = [...new Set(input)].filter((k) => k.length > 0);
     const valid = unique.filter((k) => k.length <= MAX_KEY_LENGTH);
     const dropped = unique.length - valid.length;
     if (dropped > 0) {
@@ -83,10 +113,7 @@ export class PurgeClient {
   }
 
   /** One request. `status` is set when GraphPilot answered; without it the call itself failed. */
-  private async sendRequest(
-    keys: string[],
-    soft: boolean,
-  ): Promise<{ ok: true } | { ok: false; status?: number; message: string }> {
+  private async sendRequest(keys: string[], soft: boolean): Promise<RequestOutcome> {
     try {
       const res = await this.fetchImpl(this.url, {
         method: 'POST',
@@ -99,7 +126,12 @@ export class PurgeClient {
       });
       if (res.ok) return { ok: true };
       const body = await res.json().catch(() => undefined);
-      return { ok: false, status: res.status, message: describePurgeError(res.status, body) };
+      return {
+        ok: false,
+        status: res.status,
+        message: describePurgeError(res.status, body),
+        retryAfterMs: parseRetryAfter(res.headers.get('retry-after')),
+      };
     } catch (e) {
       return { ok: false, message: `GraphPilot purge request failed: ${errMessage(e)}.` };
     }
@@ -107,12 +139,14 @@ export class PurgeClient {
 
   private async sendWithRetry(keys: string[], soft: boolean): Promise<Outcome> {
     let last = '';
+    let retryAfterMs: number | undefined;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      if (attempt > 0) await this.sleep(RETRY_DELAYS_MS[attempt - 1]);
+      if (attempt > 0) await this.sleep(retryAfterMs ?? RETRY_DELAYS_MS[attempt - 1]);
       const outcome = await this.sendRequest(keys, soft);
       if (outcome.ok) return outcome;
       last = outcome.message;
-      if (outcome.status !== undefined && outcome.status < 500) return outcome;
+      if (!isRetryable(outcome.status)) return outcome;
+      retryAfterMs = outcome.retryAfterMs;
     }
     return {
       ok: false,

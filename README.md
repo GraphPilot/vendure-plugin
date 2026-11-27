@@ -32,8 +32,10 @@ version.
 
 - A GraphPilot account. GraphPilot is offered to businesses only.
 - Vendure `^3.6.0` and Node.js 20 or later.
-- A GraphPilot runtime with `@invalidate` support. The exported `gpilot.toml` says so in its
-  header; `gpilot service runtime show` shows the runtime version a service runs.
+- A GraphPilot runtime with `@invalidate` support, so cart and checkout mutations do not purge
+  the catalog. The exported `gpilot.toml` says so in its header; `gpilot service runtime show`
+  shows the runtime version a service runs. An older runtime accepts the export but ignores the
+  directive; cart and checkout mutations then purge catalog entries.
 
   **TODO (before the first release):** name the first GraphPilot runtime version with
   `@invalidate` support here.
@@ -492,7 +494,8 @@ by its own rules. Server-side calls that go straight to Vendure can pass the ori
 - **Events buffered at shutdown are dropped.** Events collected in the last `bufferTimeMs` before
   Vendure stops, and pending delayed search purges, are not sent.
 - **Plugin mutations keep automatic invalidation**, see [The export report](#the-export-report).
-- **Requires a GraphPilot runtime with `@invalidate` support** to deploy the export.
+- **Needs a GraphPilot runtime with `@invalidate` support.** An older runtime accepts the export
+  but ignores the directive; cart and checkout mutations then purge catalog entries.
 
 ## License
 

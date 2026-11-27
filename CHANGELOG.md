@@ -15,8 +15,9 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   `cache.allowCustomPricing` is set. The export prints a report of everything it left uncached.
 - Every core Shop API mutation gets `@invalidate(automatic: false)`, so cart and checkout
   mutations do not purge cached catalog entries. Mutations added by plugins keep automatic
-  invalidation and are listed in the export report. Requires a GraphPilot runtime with
-  `@invalidate` support.
+  invalidation and are listed in the export report. Needs a GraphPilot runtime with
+  `@invalidate` support: an older runtime accepts the export but ignores the directive; cart and
+  checkout mutations then purge catalog entries.
 - Responses are partitioned by channel token (query parameter or header), `languageCode` and
   `currencyCode`. `cache.channels`, `cache.languages` and `cache.currencies` limit the cached
   values; other values bypass the cache. A Shop API request that repeats one of these query

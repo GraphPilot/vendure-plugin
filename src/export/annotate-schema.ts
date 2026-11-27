@@ -54,9 +54,11 @@ const SURROGATE_KEY_DEFINITION = `directive @surrogateKey(
   ignore: Boolean
 ) repeatable on SCALAR | OBJECT | FIELD_DEFINITION | INTERFACE | UNION | ENUM`;
 /**
- * From the GraphPilot directive reference: on a mutation field, `automatic: false` switches
- * automatic invalidation off for that mutation. An operation purges nothing automatically only if
- * every selected mutation field carries it; `Surrogate-Key` purges from the origin still apply.
+ * As introduced in graphpilot-proxy PR #847 (not yet in the public directive reference): on a
+ * mutation field, `automatic: false` switches automatic invalidation off for that mutation. An
+ * operation purges nothing automatically only if every selected mutation field carries it;
+ * `Surrogate-Key` purges from the origin still apply. A runtime without it accepts the schema
+ * but ignores the directive (unknown directives are ignored), so mutations purge as before.
  */
 const INVALIDATE_DEFINITION = 'directive @invalidate(automatic: Boolean) on FIELD_DEFINITION';
 

@@ -61,6 +61,17 @@ export async function loadVendure(configPath: string): Promise<LoadedVendure> {
   return { config, shopSchema: schema, coreSchema, facts: detectVendureFacts(config) };
 }
 
+/** The plugin class of a `config.plugins` entry: the class itself or the `module` of a dynamic module. */
+export function pluginConstructor(entry: unknown): Function | undefined {
+  const candidate =
+    typeof entry === 'function'
+      ? entry
+      : entry && typeof entry === 'object' && 'module' in entry
+        ? (entry as { module: unknown }).module
+        : undefined;
+  return typeof candidate === 'function' ? candidate : undefined;
+}
+
 /**
  * The GraphPilot options of the `GraphPilotPlugin` entry in `config.plugins`, or `undefined`
  * without one. Matched by class name and its static `resolvedOptions`, because the merchant's
@@ -70,13 +81,8 @@ export function findGraphPilotOptions(
   config: Pick<VendureConfig, 'plugins'>,
 ): ResolvedOptions | undefined {
   for (const entry of config.plugins ?? []) {
-    const candidate =
-      typeof entry === 'function'
-        ? entry
-        : entry && typeof entry === 'object' && 'module' in entry
-          ? (entry as { module: unknown }).module
-          : undefined;
-    if (typeof candidate === 'function' && candidate.name === 'GraphPilotPlugin') {
+    const candidate = pluginConstructor(entry);
+    if (candidate && candidate.name === 'GraphPilotPlugin') {
       const resolved = (candidate as { resolvedOptions?: ResolvedOptions }).resolvedOptions;
       return resolved ?? resolveOptions({});
     }

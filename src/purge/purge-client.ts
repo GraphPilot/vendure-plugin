@@ -9,6 +9,8 @@ const REQUEST_TIMEOUT_MS = 5000;
 
 type Sleep = (ms: number) => Promise<void>;
 type Outcome = { ok: true } | { ok: false; message: string };
+/** Result of `purgeOnce`: `status` is the HTTP status when GraphPilot answered. */
+export type OnceOutcome = { ok: true } | { ok: false; status?: number; message: string };
 
 /** Sends purges to GraphPilot. `purge()` never rejects: failures are logged and reflected in `healthy`. */
 export class PurgeClient {
@@ -69,27 +71,48 @@ export class PurgeClient {
     return valid;
   }
 
+  /**
+   * One purge request, no retry, no logging, and `logOnly` does not apply. For `vendure-graphpilot
+   * verify` and `purge`, which report the result to the merchant. Never rejects.
+   */
+  async purgeOnce(batch: { keys: string[]; soft: boolean }): Promise<OnceOutcome> {
+    const outcome = await this.sendRequest(batch.keys, batch.soft);
+    return outcome.ok
+      ? { ok: true }
+      : { ok: false, status: outcome.status, message: outcome.message };
+  }
+
+  /** One request. `status` is set when GraphPilot answered; without it the call itself failed. */
+  private async sendRequest(
+    keys: string[],
+    soft: boolean,
+  ): Promise<{ ok: true } | { ok: false; status?: number; message: string }> {
+    try {
+      const res = await this.fetchImpl(this.url, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${this.opts.apiKey}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ serviceId: this.opts.serviceId, keys, soft }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (res.ok) return { ok: true };
+      const body = await res.json().catch(() => undefined);
+      return { ok: false, status: res.status, message: describePurgeError(res.status, body) };
+    } catch (e) {
+      return { ok: false, message: `GraphPilot purge request failed: ${errMessage(e)}.` };
+    }
+  }
+
   private async sendWithRetry(keys: string[], soft: boolean): Promise<Outcome> {
     let last = '';
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       if (attempt > 0) await this.sleep(RETRY_DELAYS_MS[attempt - 1]);
-      try {
-        const res = await this.fetchImpl(this.url, {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${this.opts.apiKey}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ serviceId: this.opts.serviceId, keys, soft }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        if (res.ok) return { ok: true };
-        const body = await res.json().catch(() => undefined);
-        last = describePurgeError(res.status, body);
-        if (res.status < 500) return { ok: false, message: last };
-      } catch (e) {
-        last = `GraphPilot purge request failed: ${errMessage(e)}.`;
-      }
+      const outcome = await this.sendRequest(keys, soft);
+      if (outcome.ok) return outcome;
+      last = outcome.message;
+      if (outcome.status !== undefined && outcome.status < 500) return outcome;
     }
     return {
       ok: false,

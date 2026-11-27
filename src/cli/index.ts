@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from 'commander';
 import { registerExportCommand } from './export.command';
+import { registerPurgeCommand } from './purge.command';
+import { registerVerifyCommand } from './verify.command';
 
 /** Where the CLI writes, and the directory relative paths resolve against. */
 export interface CliIo {
@@ -17,9 +19,12 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     .description('Connects a Vendure Shop API to GraphPilot.')
     .exitOverride()
     .configureOutput({ writeOut: io.stdout, writeErr: io.stderr });
-  registerExportCommand(program, io, (code) => {
+  const setExitCode = (code: number) => {
     exitCode = code;
-  });
+  };
+  registerExportCommand(program, io, setExitCode);
+  registerVerifyCommand(program, io, setExitCode);
+  registerPurgeCommand(program, io, setExitCode);
   try {
     await program.parseAsync(argv, { from: 'user' });
   } catch (error) {

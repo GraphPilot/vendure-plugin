@@ -5,7 +5,8 @@ export function entityKey(type: string, field: string, value: ID): string {
   return `${type}:${field}:${value}`;
 }
 
-export type VcKeyKind = 'search' | 'collection' | 'collection-slug' | 'facet-value';
+export type VcKeyKind =
+  'search' | 'collection' | 'collection-slug' | 'facet-value' | 'graphpilot-verify';
 
 /** Plugin-owned keys, always prefixed `vc:`. */
 export function vcKey(kind: VcKeyKind, value?: ID): string {

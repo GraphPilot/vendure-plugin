@@ -1,7 +1,8 @@
 import { Inject } from '@nestjs/common';
-import { Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
+import { ConfigService, Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
+import { driftCheckWarning } from './drift/run-drift-check';
 import { registerOriginGuard } from './guard/register-origin-guard';
 import { PurgeService } from './purge/purge.service';
 import { createTaggingPlugin } from './tagging/tagging.apollo-plugin';
@@ -30,7 +31,13 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
 export class GraphPilotPlugin implements OnApplicationBootstrap {
   static resolvedOptions: ResolvedOptions;
 
-  constructor(@Inject(GRAPHPILOT_OPTIONS) private readonly options: ResolvedOptions) {}
+  /** The drift check started at bootstrap; settles once it logged its warning, if any. */
+  driftCheck: Promise<void> = Promise.resolve();
+
+  constructor(
+    @Inject(GRAPHPILOT_OPTIONS) private readonly options: ResolvedOptions,
+    private readonly configService: ConfigService,
+  ) {}
 
   static init(options: GraphPilotPluginOptions = {}): typeof GraphPilotPlugin {
     this.resolvedOptions = resolveOptions(options);
@@ -41,5 +48,9 @@ export class GraphPilotPlugin implements OnApplicationBootstrap {
     for (const warning of this.options.warnings) {
       Logger.warn(warning, LOGGER_CTX);
     }
+    // Not awaited: building the schema must not delay startup. It never rejects.
+    this.driftCheck = driftCheckWarning(this.configService, this.options).then((warning) => {
+      if (warning) Logger.warn(warning, LOGGER_CTX);
+    });
   }
 }

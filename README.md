@@ -31,7 +31,7 @@ version.
 ## Requirements
 
 - A GraphPilot account. GraphPilot is offered to businesses only.
-- Vendure `^3.6.0` and Node.js 20 or later.
+- Vendure `^3.6.0` and Node.js 20.12 or later.
 - A GraphPilot runtime with `@invalidate` support, so cart and checkout mutations do not purge
   the catalog. The exported `gpilot.toml` says so in its header; `gpilot service runtime show`
   shows the runtime version a service runs. An older runtime accepts the export but ignores the
@@ -109,6 +109,13 @@ version.
 
    Read the export report (see [The export report](#the-export-report)). Run both steps again in
    CI after every Vendure deploy that changes the schema, the plugin options or the plugin version.
+   A CI job has no selected service, so name it, and log in with an API key in `GPILOT_TOKEN`
+   that has `service:edit` and `deployment:edit` (not the purge key):
+
+   ```bash
+   npx vendure-graphpilot export
+   cd graphpilot && gpilot deploy --service <subdomain>
+   ```
 
 7. Point the storefront at the service hostname plus the Shop API path, for example
    `https://<subdomain>.<label>.graphpilot.cloud/shop-api`. The Vendure dashboard and the Admin API
@@ -121,7 +128,11 @@ version.
      `gp-cache: HIT`.
    - Edit a product in the dashboard: its purge appears on the **Purges** page.
    - Watch the Vendure log for origin guard warnings for a while. When none show up for real
-     traffic, set `requireSignature: true` and deploy Vendure.
+     traffic, set `requireSignature: true` and deploy Vendure. From then on, every caller that
+     reaches the Shop API without going through GraphPilot is refused with `401` unless it sends
+     the `bypassToken` in the `x-graphpilot-bypass-token` header: storefront code generation,
+     server-side rendering or other server-side calls straight to Vendure, and health checks
+     that query the Shop API. Set `bypassToken` and give it to those callers first.
 
 ## Options
 
@@ -408,12 +419,16 @@ seconds off), `mismatch`, `unsupported-version` and `body-too-large` (a body abo
 
 - `OPTIONS` requests (CORS preflights) pass unchecked.
 - `bypassToken`: a request with the matching `x-graphpilot-bypass-token` header passes unsigned.
-  The header is removed before the request reaches Vendure. Use it for a server-side storefront
-  that calls Vendure directly.
+  The header is removed before the request reaches Vendure. With `requireSignature: true`, every
+  caller that reaches the Shop API without going through GraphPilot needs it: storefront code
+  generation, server-side rendering or other server-side calls, and health checks that query the
+  Shop API.
 - The signature covers the exact body bytes. The guard reads JSON and form bodies itself.
   **Requests it cannot read raw fail closed** in enforce mode: a multipart body (such as a file
-  upload through the Shop API) and a compressed body (`Content-Encoding: gzip`) are counted as
-  `mismatch`.
+  upload through the Shop API) is counted as `mismatch`. A compressed body
+  (`Content-Encoding: gzip` and the like) never arrives through GraphPilot: the edge refuses it on
+  a GraphQL path (`INGRESS_UNREADABLE_GRAPHQL_REQUEST`, reason `coded_body`). Sent to Vendure
+  directly, it needs the bypass token like any other unsigned request.
 - `maxBodySize` (default `100kb`, NestJS's default): if you raised Vendure's body size limit, set
   the same value here. Otherwise larger requests count as `body-too-large`, and enforce mode
   refuses them. In shadow mode, a body above the limit sent without `Content-Length` (chunked)
@@ -448,7 +463,8 @@ introspection blocked:
 - The Admin API and any other GraphQL path sent through the service hostname are refused with
   `404` and `NOT_A_GRAPHQL_PATH`. Keep the dashboard on Vendure directly.
 - Introspection through the edge is refused. Run storefront code generation against Vendure
-  directly.
+  directly; with `requireSignature: true` it has to send the `bypassToken` in the
+  `x-graphpilot-bypass-token` header.
 - Limits per operation: depth 12, 1000 selections, 16384 bytes, measured against Vendure's
   official storefront starters with headroom.
 

@@ -16,16 +16,27 @@ export function exportedTomlPath(options: ResolvedOptions, cwd: string = process
   return path.resolve(cwd, options.exportDir, 'gpilot.toml');
 }
 
+/** The check runs in the server process only (the worker would repeat it) and unless switched off. */
+export function shouldRunDriftCheck(options: ResolvedOptions, isWorker: boolean): boolean {
+  return options.driftCheck && !isWorker;
+}
+
+export interface DriftLog {
+  /** `warn` for drift; `info` when there is no export to compare with. */
+  level: 'warn' | 'info';
+  message: string;
+}
+
 /**
  * Builds the Shop API schema from the running config the way Vendure does for its own Shop API
  * (`getFinalVendureSchema` on the final config), hashes it with the same function `export` uses
- * and compares with `gpilot.toml`. Returns the warning to log, if any. Never throws.
+ * and compares with `gpilot.toml`. Returns what to log, if anything. Never throws.
  */
-export async function driftCheckWarning(
+export async function driftCheckLog(
   config: RuntimeVendureConfig,
   options: ResolvedOptions,
   cwd?: string,
-): Promise<string | undefined> {
+): Promise<DriftLog | undefined> {
   try {
     const schema = await getFinalVendureSchema({
       config,
@@ -34,8 +45,10 @@ export async function driftCheckWarning(
       apiType: 'shop',
     });
     const tomlPath = exportedTomlPath(options, cwd);
-    const hash = computeExportHash(schema, options, config);
-    return driftWarning(checkDrift(hash, tomlPath), tomlPath);
+    const result = checkDrift(computeExportHash(schema, options, config), tomlPath);
+    const message = driftWarning(result, tomlPath);
+    if (!message) return undefined;
+    return { level: result.status === 'drift' ? 'warn' : 'info', message };
   } catch (e) {
     Logger.verbose(
       `GraphPilot drift check skipped: ${e instanceof Error ? e.message : String(e)}`,

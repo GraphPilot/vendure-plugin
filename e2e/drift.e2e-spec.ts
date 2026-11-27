@@ -1,35 +1,85 @@
-import { Logger } from '@vendure/core';
+import { DefaultSearchPlugin, Logger, type VendureConfig } from '@vendure/core';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphPilotPlugin } from '../src';
+import { run } from '../src/cli/index';
 import { createEnv, initialData, productsCsvPath } from './setup';
 
-describe('drift check at bootstrap', () => {
-  const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-drift-e2e-'));
-  fs.writeFileSync(path.join(exportDir, 'gpilot.toml'), `# schema-hash: ${'0'.repeat(64)}\n`);
-  let env: ReturnType<typeof createEnv>;
-  let warn: ReturnType<typeof vi.spyOn>;
+const FIXTURE = path.join(__dirname, 'fixtures', 'vendure-config.ts');
+// The same customizations as the fixture config, so the booted schema equals the exported one.
+const CUSTOM_FIELDS: VendureConfig['customFields'] = {
+  Product: [{ name: 'warrantyMonths', type: 'int' }],
+};
 
-  beforeAll(async () => {
+describe('drift check at bootstrap', () => {
+  let env: ReturnType<typeof createEnv> | undefined;
+  let warn: ReturnType<typeof vi.spyOn>;
+  let info: ReturnType<typeof vi.spyOn>;
+  let dir: string;
+
+  beforeEach(() => {
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
-    env = createEnv([GraphPilotPlugin.init({ exportDir })]);
+    info = vi.spyOn(Logger, 'info').mockImplementation(() => {});
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-drift-e2e-'));
+  });
+
+  afterEach(async () => {
+    await env?.server.destroy();
+    env = undefined;
+    vi.restoreAllMocks();
+  });
+
+  async function boot(options: Parameters<typeof GraphPilotPlugin.init>[0]) {
+    env = createEnv(
+      [
+        DefaultSearchPlugin.init({ indexStockStatus: true }),
+        GraphPilotPlugin.init({ cache: { languages: ['en', 'de'] }, ...options }),
+      ],
+      {},
+      { customFields: CUSTOM_FIELDS },
+    );
     await env.server.init({ initialData, productsCsvPath, customerCount: 1 });
+    await env.server.app.get(GraphPilotPlugin).driftCheck;
+  }
+
+  const logged = (spy: ReturnType<typeof vi.spyOn>) =>
+    spy.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('gpilot deploy'));
+
+  it('is in sync right after `vendure-graphpilot export` on the same config', async () => {
+    const code = await run(['export', '--config', FIXTURE], {
+      cwd: dir,
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    await boot({ exportDir: path.join(dir, 'graphpilot') });
+    expect(logged(warn)).toEqual([]);
+    expect(logged(info)).toEqual([]);
   }, 120_000);
 
-  afterAll(async () => {
-    await env.server.destroy();
-    warn.mockRestore();
-  });
-
-  it('logs a drift warning with the fix when gpilot.toml has an older hash', async () => {
-    const plugin = env.server.app.get(GraphPilotPlugin);
-    await plugin.driftCheck;
-    const drift = warn.mock.calls.filter((c) => String(c[0]).includes('gpilot deploy'));
+  it('warns about drift when gpilot.toml holds another hash', async () => {
+    fs.mkdirSync(path.join(dir, 'graphpilot'));
+    const stale = createHash('sha256').update('an older schema').digest('hex');
+    fs.writeFileSync(path.join(dir, 'graphpilot', 'gpilot.toml'), `# schema-hash: ${stale}\n`);
+    await boot({ exportDir: path.join(dir, 'graphpilot') });
     // One per bootstrap: a first run also boots once to populate the test database.
-    expect(drift.length).toBeGreaterThanOrEqual(1);
-    expect(new Set(drift.map((c) => String(c[0]))).size).toBe(1);
-    expect(String(drift[0][0])).toContain('vendure-graphpilot export && gpilot deploy');
-  });
+    expect(logged(warn).length).toBeGreaterThanOrEqual(1);
+    expect(new Set(logged(warn)).size).toBe(1);
+    expect(logged(warn)[0]).toContain('vendure-graphpilot export && gpilot deploy');
+  }, 120_000);
+
+  it('logs a missing export at info level, not as a warning', async () => {
+    await boot({ exportDir: path.join(dir, 'graphpilot') });
+    expect(logged(warn)).toEqual([]);
+    expect(logged(info).length).toBeGreaterThanOrEqual(1);
+  }, 120_000);
+
+  it('does nothing when driftCheck is false', async () => {
+    await boot({ exportDir: path.join(dir, 'graphpilot'), driftCheck: false });
+    expect(logged(warn)).toEqual([]);
+    expect(logged(info)).toEqual([]);
+  }, 120_000);
 });

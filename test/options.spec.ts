@@ -60,6 +60,8 @@ describe('resolveOptions', () => {
     expect(r.bufferTimeMs).toBe(2000);
     expect(r.searchRepurgeDelayMs).toBe(30000);
     expect(r.exportDir).toBe('./graphpilot');
+    expect(r.driftCheck).toBe(true);
+    expect(resolveOptions({ driftCheck: false }).driftCheck).toBe(false);
     expect(r.apiBaseUrl).toBe('https://api.graphpilot.io');
     expect(r.bypassToken).toBeUndefined();
     expect(r.maxBodySize).toBe(100 * 1024);

@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/cli/index';
+import { resolveOptions } from '../src/options';
 import { checkDrift, driftWarning } from '../src/drift/drift-check';
-import { driftCheckWarning } from '../src/drift/run-drift-check';
+import { driftCheckLog, shouldRunDriftCheck } from '../src/drift/run-drift-check';
 import { findGraphPilotOptions, loadVendure } from '../src/export/load-vendure';
 
 const HASH_A = 'a'.repeat(64);
@@ -68,11 +69,34 @@ describe('hash parity with export', () => {
 
     const loaded = await loadVendure(FIXTURE);
     const options = findGraphPilotOptions(loaded.config)!;
-    expect(await driftCheckWarning(loaded.config, options, cwd)).toBeUndefined();
+    expect(await driftCheckLog(loaded.config, options, cwd)).toBeUndefined();
 
     const changed = { ...options, cache: { ...options.cache, languages: ['en', 'fr'] } };
-    expect(await driftCheckWarning(loaded.config, changed, cwd)).toContain(
+    expect((await driftCheckLog(loaded.config, changed, cwd))?.message).toContain(
       'vendure-graphpilot export && gpilot deploy',
     );
+  });
+});
+
+describe('driftCheckLog levels and switches', () => {
+  const FIXTURE = path.join(__dirname, '..', 'e2e', 'fixtures', 'vendure-config.ts');
+
+  it('logs drift as warn and a missing export as info', async () => {
+    const loaded = await loadVendure(FIXTURE);
+    const options = findGraphPilotOptions(loaded.config)!;
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-nolevel-'));
+    expect((await driftCheckLog(loaded.config, options, empty))?.level).toBe('info');
+
+    const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-stale-'));
+    fs.mkdirSync(path.join(stale, 'graphpilot'));
+    fs.writeFileSync(path.join(stale, 'graphpilot', 'gpilot.toml'), `# schema-hash: ${HASH_A}\n`);
+    expect((await driftCheckLog(loaded.config, options, stale))?.level).toBe('warn');
+  });
+
+  it('is skipped in the worker process and when driftCheck is false', () => {
+    const on = resolveOptions({});
+    expect(shouldRunDriftCheck(on, false)).toBe(true);
+    expect(shouldRunDriftCheck(on, true)).toBe(false);
+    expect(shouldRunDriftCheck(resolveOptions({ driftCheck: false }), false)).toBe(false);
   });
 });

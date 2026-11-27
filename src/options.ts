@@ -50,6 +50,12 @@ export interface GraphPilotPluginOptions {
   searchRepurgeDelayMs?: number;
   apiBaseUrl?: string;
   exportDir?: string;
+  /**
+   * Compare the running Shop API with the last exported `gpilot.toml` at startup and warn when
+   * they differ. Default `true`. Set `false` to skip the check, for example in containers that
+   * do not ship `gpilot.toml`.
+   */
+  driftCheck?: boolean;
   cache?: CacheOptions;
 }
 
@@ -66,6 +72,7 @@ export interface ResolvedOptions {
   searchRepurgeDelayMs: number;
   apiBaseUrl: string;
   exportDir: string;
+  driftCheck: boolean;
   cache: Required<Pick<CacheOptions, 'defaults' | 'overrides' | 'allowCustomPricing'>> &
     CacheOptions;
   purgeMode: PurgeMode;
@@ -143,6 +150,7 @@ export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions 
     searchRepurgeDelayMs: input.searchRepurgeDelayMs ?? DEFAULT_SEARCH_REPURGE_DELAY_MS,
     apiBaseUrl: input.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     exportDir: input.exportDir ?? DEFAULT_EXPORT_DIR,
+    driftCheck: input.driftCheck ?? true,
     cache: {
       ...input.cache,
       defaults: input.cache?.defaults ?? { maxAge: DEFAULT_MAX_AGE, swr: DEFAULT_SWR },

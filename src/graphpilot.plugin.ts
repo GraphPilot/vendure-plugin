@@ -1,8 +1,14 @@
 import { Inject } from '@nestjs/common';
-import { ConfigService, Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
+import {
+  ConfigService,
+  Logger,
+  PluginCommonModule,
+  ProcessContext,
+  VendurePlugin,
+} from '@vendure/core';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
-import { driftCheckWarning } from './drift/run-drift-check';
+import { driftCheckLog, shouldRunDriftCheck } from './drift/run-drift-check';
 import { registerOriginGuard } from './guard/register-origin-guard';
 import { PurgeService } from './purge/purge.service';
 import { createTaggingPlugin } from './tagging/tagging.apollo-plugin';
@@ -37,6 +43,7 @@ export class GraphPilotPlugin implements OnApplicationBootstrap {
   constructor(
     @Inject(GRAPHPILOT_OPTIONS) private readonly options: ResolvedOptions,
     private readonly configService: ConfigService,
+    private readonly processContext: ProcessContext,
   ) {}
 
   static init(options: GraphPilotPluginOptions = {}): typeof GraphPilotPlugin {
@@ -48,9 +55,12 @@ export class GraphPilotPlugin implements OnApplicationBootstrap {
     for (const warning of this.options.warnings) {
       Logger.warn(warning, LOGGER_CTX);
     }
+    if (!shouldRunDriftCheck(this.options, this.processContext.isWorker)) return;
     // Not awaited: building the schema must not delay startup. It never rejects.
-    this.driftCheck = driftCheckWarning(this.configService, this.options).then((warning) => {
-      if (warning) Logger.warn(warning, LOGGER_CTX);
+    this.driftCheck = driftCheckLog(this.configService, this.options).then((log) => {
+      if (!log) return;
+      if (log.level === 'warn') Logger.warn(log.message, LOGGER_CTX);
+      else Logger.info(log.message, LOGGER_CTX);
     });
   }
 }

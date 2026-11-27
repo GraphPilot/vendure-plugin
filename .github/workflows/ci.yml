@@ -21,3 +21,21 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:e2e
+
+  vendure-3-6:
+    # The lowest supported Vendure minor, with the NestJS and graphql versions it depends on.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: >-
+          npm install --no-save @vendure/core@~3.6.0 @vendure/testing@~3.6.0
+          @nestjs/common@^11.0.12 @nestjs/core@^11.0.12 @nestjs/graphql@~13.1.0 graphql@16.11.0
+      - run: npx tsc --noEmit
+      # The annotation snapshot is taken from the Vendure 3.8 Shop API schema, which has fields
+      # 3.6 lacks (such as Seller.translations), so it is left out here.
+      - run: npx vitest run --exclude test/annotate-schema.spec.ts

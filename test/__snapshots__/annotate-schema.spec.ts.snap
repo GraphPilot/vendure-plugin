@@ -1,0 +1,94 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`annotateSchema on the plain Vendure Shop API > matches the annotation and report snapshot 1`] = `
+[
+  "Asset @cacheControl(maxAge: 3600, swr: 86400)",
+  "Asset.focalPoint @cacheControl(inheritMaxAge: true)",
+  "Asset.tags @cacheControl(inheritMaxAge: true)",
+  "Asset.translations @cacheControl(inheritMaxAge: true)",
+  "Channel @cacheControl(maxAge: 3600, swr: 86400)",
+  "Channel.defaultShippingZone @cacheControl(inheritMaxAge: true)",
+  "Channel.defaultTaxZone @cacheControl(inheritMaxAge: true)",
+  "Channel.seller @cacheControl(inheritMaxAge: true)",
+  "Collection @cacheControl(maxAge: 3600, swr: 86400)",
+  "Collection.breadcrumbs @cacheControl(inheritMaxAge: true)",
+  "Collection.filters @cacheControl(inheritMaxAge: true)",
+  "Collection.productVariants @cacheControl(inheritMaxAge: true)",
+  "Collection.translations @cacheControl(inheritMaxAge: true)",
+  "ConfigurableOperation.args @cacheControl(inheritMaxAge: true)",
+  "Country @cacheControl(maxAge: 3600, swr: 86400)",
+  "Country.parent @cacheControl(inheritMaxAge: true)",
+  "Country.translations @cacheControl(inheritMaxAge: true)",
+  "Facet @cacheControl(maxAge: 3600, swr: 86400)",
+  "Facet.translations @cacheControl(inheritMaxAge: true)",
+  "Facet.valueList @cacheControl(inheritMaxAge: true)",
+  "FacetValue @cacheControl(maxAge: 3600, swr: 86400)",
+  "FacetValue.translations @cacheControl(inheritMaxAge: true)",
+  "Product @cacheControl(maxAge: 3600, swr: 86400)",
+  "Product.translations @cacheControl(inheritMaxAge: true)",
+  "Product.variantList @cacheControl(inheritMaxAge: true)",
+  "ProductOption @cacheControl(maxAge: 3600, swr: 86400)",
+  "ProductOption.translations @cacheControl(inheritMaxAge: true)",
+  "ProductOptionGroup @cacheControl(maxAge: 3600, swr: 86400)",
+  "ProductOptionGroup.translations @cacheControl(inheritMaxAge: true)",
+  "ProductVariant @cacheControl(maxAge: 3600, swr: 86400)",
+  "ProductVariant.taxCategory @cacheControl(inheritMaxAge: true)",
+  "ProductVariant.taxRateApplied @cacheControl(inheritMaxAge: true)",
+  "ProductVariant.translations @cacheControl(inheritMaxAge: true)",
+  "Province.parent @cacheControl(inheritMaxAge: true)",
+  "Province.translations @cacheControl(inheritMaxAge: true)",
+  "Query.activeChannel @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.availableCountries @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.collection @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.collections @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.facet @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.facets @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.product @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.products @cacheControl(maxAge: 3600, swr: 86400)",
+  "Query.search @cacheControl(maxAge: 3600, swr: 86400)",
+  "Region.parent @cacheControl(inheritMaxAge: true)",
+  "Region.translations @cacheControl(inheritMaxAge: true)",
+  "SearchResponse @cacheControl(maxAge: 3600, swr: 86400)",
+  "SearchResponse.collections @cacheControl(inheritMaxAge: true)",
+  "SearchResponse.facetValues @cacheControl(inheritMaxAge: true)",
+  "SearchResult @cacheControl(maxAge: 3600, swr: 86400)",
+  "SearchResult @surrogateKey(of: "productId")",
+  "SearchResult @surrogateKey(of: "productVariantId")",
+  "SearchResult.price @cacheControl(inheritMaxAge: true)",
+  "SearchResult.priceWithTax @cacheControl(inheritMaxAge: true)",
+  "SearchResult.productAsset @cacheControl(inheritMaxAge: true)",
+  "SearchResult.productVariantAsset @cacheControl(inheritMaxAge: true)",
+  "SearchResultAsset.focalPoint @cacheControl(inheritMaxAge: true)",
+  "Seller.translations @cacheControl(inheritMaxAge: true)",
+  "TaxRate.category @cacheControl(inheritMaxAge: true)",
+  "TaxRate.customerGroup @cacheControl(inheritMaxAge: true)",
+  "TaxRate.zone @cacheControl(inheritMaxAge: true)",
+  "Zone.members @cacheControl(inheritMaxAge: true)",
+]
+`;
+
+exports[`annotateSchema on the plain Vendure Shop API > matches the annotation and report snapshot 2`] = `
+{
+  "released": [],
+  "uncached": [
+    {
+      "coordinate": "Query.activePaymentMethods",
+      "reason": "not-in-catalog-map",
+    },
+    {
+      "coordinate": "Query.activeShippingMethods",
+      "reason": "not-in-catalog-map",
+    },
+  ],
+  "warnings": [],
+}
+`;
+
+exports[`orderSubtreeIgnoredFields > lists every field reachable from Order that returns a catalog type 1`] = `
+[
+  "Address.country",
+  "OrderLine.featuredAsset",
+  "OrderLine.productVariant",
+  "Role.channels",
+]
+`;

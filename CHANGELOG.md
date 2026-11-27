@@ -1,0 +1,39 @@
+# Changelog
+
+## Unreleased
+
+First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
+
+### Features
+
+- `vendure-graphpilot export` writes `gpilot.toml` and an annotated `schema.graphql` for the Shop
+  API from the Vendure config, without a database. Catalog types and root fields are cached with
+  `cache.defaults` (`maxAge` 3600, `swr` 86400); customer, order and session data is never
+  cached. Custom fields and fields added by plugins stay uncached until listed in
+  `cache.release`; `cache.overrides` sets lifetimes per type or field. A price guard leaves
+  price fields uncached under a custom tax zone or price calculation strategy unless
+  `cache.allowCustomPricing` is set. The export prints a report of everything it left uncached.
+- Every core Shop API mutation gets `@invalidate(automatic: false)`, so cart and checkout
+  mutations do not purge cached catalog entries. Mutations added by plugins keep automatic
+  invalidation and are listed in the export report. Requires a GraphPilot runtime with
+  `@invalidate` support.
+- Responses are partitioned by channel token (query parameter or header), `languageCode` and
+  `currencyCode`. `cache.channels`, `cache.languages` and `cache.currencies` limit the cached
+  values; other values bypass the cache.
+- Purges on Vendure events (products, variants, stock, collections, facets, assets, tax rates,
+  channels, zones), buffered for `bufferTimeMs` (default 2000), soft by default, at most 1000 keys
+  per call, retried on network errors and `5xx`. Search-related keys get a second soft purge
+  after `searchRepurgeDelayMs` (default 30000). Rules are replaceable through `purgeRules`.
+- `Surrogate-Key` tags on Shop API `search` and `collection` responses for the collections,
+  facet values and search index they depend on.
+- Apollo's default `Cache-Control: no-store` is removed from Shop API query responses.
+- Origin guard for GraphPilot request signatures on the Shop API: shadow mode by default,
+  `requireSignature: true` refuses failures with `401`. Supports several signing keys for
+  rotation, `bypassToken` (header `x-graphpilot-bypass-token`) and `maxBodySize`.
+- Log-only mode without `serviceId` and `apiKey`, or with `logOnly: true`.
+- Drift check at startup that warns when the Shop API or the options changed since the last
+  export (`driftCheck`, default `true`).
+- `vendure-graphpilot verify` sends one test purge; `vendure-graphpilot purge --search` purges
+  cached search results.
+- Testing helpers at `@graphpilot/vendure-plugin/testing`: `createFakeGraphPilotApi` and
+  `signRequestForTests`.

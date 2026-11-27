@@ -1,11 +1,471 @@
 # @graphpilot/vendure-plugin
 
-> Pre-release, not stable. The API and behavior can change without notice.
+A Vendure 3 plugin that puts a Vendure Shop API behind [GraphPilot](https://graphpilot.io), a
+GraphQL edge cache, with a configuration derived from your actual Vendure setup.
 
-A Vendure 3 plugin that connects a Vendure Shop API to GraphPilot, a GraphQL edge cache.
+**Status: pre-release.** The API and behavior can change without notice until the first stable
+version.
 
-Environment variables used in examples: `GRAPHPILOT_SERVICE_ID`, `GRAPHPILOT_API_KEY`,
-`GRAPHPILOT_SIGNING_KEY`.
+## What it does
+
+- **Export.** `npx vendure-graphpilot export` loads your Vendure config (no database needed),
+  builds the real Shop API schema with your custom fields and other plugins' extensions, and
+  writes `gpilot.toml` and an annotated `schema.graphql` that you deploy with `gpilot deploy`.
+  Catalog data is cached; customer, order and session data never is.
+- **Cart and checkout mutations do not purge the catalog.** The export marks every core Shop API
+  mutation with `@invalidate(automatic: false)`, so `addItemToOrder` and friends, whose `Order`
+  responses contain products, variants and assets, do not purge cached catalog entries.
+- **Purges on Vendure events.** Admin API writes never pass through the edge, so the plugin
+  listens on Vendure's EventBus and sends purges to the GraphPilot API, soft by default.
+- **Runtime tags.** Shop API `search` and `collection` responses get a `Surrogate-Key` header
+  with keys for what they depend on but do not contain (a collection, a facet value, the search
+  index), so an empty search result is refreshed too.
+- **Removes Apollo's default `Cache-Control: no-store`** from Shop API query responses, which
+  would otherwise stop GraphPilot from caching anything. Mutations and the Admin API keep it.
+- **Origin guard.** Verifies GraphPilot's request signature (`gp-timestamp`, `gp-signature`) on
+  the Shop API, first in a shadow mode that only logs, then enforcing.
+- **Drift check.** At startup, Vendure compares its Shop API with the last export and warns when
+  the edge runs an outdated configuration.
+- **Works before you have an account.** Without credentials, purges are logged instead of sent.
+
+## Requirements
+
+- A GraphPilot account. GraphPilot is offered to businesses only.
+- Vendure `^3.6.0` and Node.js 20 or later.
+- A GraphPilot runtime with `@invalidate` support. The exported `gpilot.toml` says so in its
+  header; `gpilot service runtime show` shows the runtime version a service runs.
+
+  **TODO (before the first release):** name the first GraphPilot runtime version with
+  `@invalidate` support here.
+
+- For a TypeScript Vendure config, `ts-node` (what Vendure's own CLI uses) or `tsx` in your
+  project, so the CLI can load it. A compiled `.js` config needs neither.
+
+## Setup
+
+1. Create a GraphPilot account and log in with the CLI:
+
+   ```bash
+   gpilot auth login
+   ```
+
+2. Create an organization:
+
+   ```bash
+   gpilot organization create --name "Your Shop" --confirm-business --accept-terms
+   ```
+
+3. Create a service for the Shop API. The URL is your Vendure server's scheme and host, without a
+   path:
+
+   ```bash
+   gpilot service create --name shop-api --url https://vendure.example.com --no-deploy
+   ```
+
+   The command prints the **signing key** once. Store it as `GRAPHPILOT_SIGNING_KEY`. Note the
+   **URL** (the service hostname, `https://<subdomain>.<label>.graphpilot.cloud`) and store the
+   service ID from the portal, or the service's subdomain, as `GRAPHPILOT_SERVICE_ID`.
+
+4. In the portal, under **Settings → API keys**, create an API key with only the `cache:purge`
+   permission. Store it as `GRAPHPILOT_API_KEY`.
+
+5. Install the plugin and add it to `vendure-config.ts`:
+
+   ```bash
+   npm install @graphpilot/vendure-plugin
+   ```
+
+   ```ts
+   import { GraphPilotPlugin } from '@graphpilot/vendure-plugin';
+
+   export const config: VendureConfig = {
+     // ...
+     plugins: [
+       GraphPilotPlugin.init({
+         serviceId: process.env.GRAPHPILOT_SERVICE_ID,
+         apiKey: process.env.GRAPHPILOT_API_KEY,
+         signingKey: process.env.GRAPHPILOT_SIGNING_KEY,
+         cache: {
+           channels: ['default-channel-token'],
+           languages: ['en', 'de'],
+           currencies: ['EUR'],
+         },
+       }),
+     ],
+   };
+   ```
+
+   Set `cache.channels`, `cache.languages` and `cache.currencies` to the values your storefront
+   uses (see [Channels, languages and currencies](#channels-languages-and-currencies)).
+
+6. Export and deploy:
+
+   ```bash
+   npx vendure-graphpilot export
+   cd graphpilot && gpilot deploy
+   ```
+
+   Read the export report (see [The export report](#the-export-report)). Run both steps again in
+   CI after every Vendure deploy that changes the schema, the plugin options or the plugin version.
+
+7. Point the storefront at the service hostname plus the Shop API path, for example
+   `https://<subdomain>.<label>.graphpilot.cloud/shop-api`. The Vendure dashboard and the Admin API
+   stay on Vendure directly.
+
+8. Verify:
+   - `npx vendure-graphpilot verify` sends one test purge (`vc:graphpilot-verify`), which shows up
+     on the **Purges** page of the GraphPilot portal.
+   - Send the same catalog query twice through the service hostname: the second response carries
+     `gp-cache: HIT`.
+   - Edit a product in the dashboard: its purge appears on the **Purges** page.
+   - Watch the Vendure log for origin guard warnings for a while. When none show up for real
+     traffic, set `requireSignature: true` and deploy Vendure.
+
+## Options
+
+All options are optional. Every one of them is read from `GraphPilotPlugin.init({ ... })`; the
+plugin does not read environment variables itself.
+
+| Option                 | Type                 | Default                       | Description                                                                                                                                                                   |
+| ---------------------- | -------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serviceId`            | `string`             | none                          | GraphPilot service ID (or subdomain) purges go to. Without it, purges are logged, not sent.                                                                                   |
+| `apiKey`               | `string`             | none                          | GraphPilot API key with `cache:purge`. Without it, purges are logged, not sent.                                                                                               |
+| `signingKey`           | `string \| string[]` | none                          | The service's signing key. Several keys are all accepted, for a key rotation. Without one, the origin guard is off.                                                           |
+| `requireSignature`     | `boolean`            | `false`                       | `false`: requests failing the signature check are logged and let through (shadow mode). `true`: they are refused with `401`. `true` without a `signingKey` throws at startup. |
+| `bypassToken`          | `string`             | none (disabled)               | Requests with this value in the `x-graphpilot-bypass-token` header pass the origin guard unsigned. For server-side callers that go straight to Vendure.                       |
+| `maxBodySize`          | `string \| number`   | `'100kb'`                     | Largest JSON or form body the origin guard reads on the Shop API, in bytes or as a size such as `'1mb'`. If you raised Vendure's body limit, set the same value here.         |
+| `logOnly`              | `boolean`            | `false`                       | Log purges with their keys instead of sending them, even with credentials.                                                                                                    |
+| `purgeRules`           | `PurgeRule[]`        | `defaultPurgeRules`           | The rules that turn Vendure events into purges. Replaces the defaults; spread `defaultPurgeRules` to extend them.                                                             |
+| `bufferTimeMs`         | `number`             | `2000`                        | How long a rule collects events before it purges. A rule's own `bufferTimeMs` wins.                                                                                           |
+| `searchRepurgeDelayMs` | `number`             | `30000`                       | Delay of the second, soft purge of search-related keys (see [Purging](#purging)).                                                                                             |
+| `apiBaseUrl`           | `string`             | `'https://api.graphpilot.io'` | Base URL of the GraphPilot API. For tests against a local fake.                                                                                                               |
+| `exportDir`            | `string`             | `'./graphpilot'`              | Where `export` writes and where the drift check reads `gpilot.toml`. Relative to the working directory of the process (the CLI or Vendure).                                   |
+| `driftCheck`           | `boolean`            | `true`                        | Compare the running Shop API with the last export at startup. Set `false`, for example, in containers that do not ship `gpilot.toml`.                                         |
+| `cache`                | `CacheOptions`       | see below                     | What the export caches and how responses are partitioned.                                                                                                                     |
+
+`cache` (read by `vendure-graphpilot export`; a change needs a new export and deploy):
+
+| Option                     | Type                                               | Default                        | Description                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cache.defaults`           | `{ maxAge: number; swr: number }`                  | `{ maxAge: 3600, swr: 86400 }` | Lifetime and stale-while-revalidate window, in seconds, of cached catalog types and root fields.                                                                                              |
+| `cache.overrides`          | `Record<string, { maxAge: number; swr?: number }>` | `{}`                           | Lifetime per coordinate: `Type`, `Type.field` or `Type.customFields.name`, for example `'ProductVariant.stockLevel': { maxAge: 300 }`. Wins over everything else. Mutations are never cached. |
+| `cache.release`            | `string[]`                                         | `[]`                           | Custom fields and plugin fields of cached types to cache like their parent, for example `'Product.customFields.material'` or `'SearchResult.inStock'`.                                        |
+| `cache.channels`           | `string[]`                                         | `[]`                           | Channel tokens the edge caches. Requests with another token bypass the cache. Empty: every token gets its own cache variant.                                                                  |
+| `cache.languages`          | `string[]`                                         | `[]`                           | `languageCode` values the edge caches; others bypass the cache. Empty: every value gets its own variant.                                                                                      |
+| `cache.currencies`         | `string[]`                                         | `[]`                           | `currencyCode` values the edge caches; others bypass the cache. Empty: every value gets its own variant.                                                                                      |
+| `cache.allowCustomPricing` | `boolean`                                          | `false`                        | Cache price fields although a custom tax zone strategy or price calculation strategy is configured (see [What gets cached](#what-gets-cached)).                                               |
+
+The package also exports `defaultPurgeRules`, `PurgeRule`, the key helpers `entityKey`, `typeKey`
+and `vcKey`, and the types `GraphPilotPluginOptions`, `CacheOptions`, `PurgeBatch` and
+`PurgeRuleConfig`.
+
+### Startup messages
+
+- `GraphPilot purges are logged, not sent: ...`: `serviceId` or `apiKey` is missing. Each purge
+  is logged at info level with its keys.
+- `GraphPilot origin guard is off: ...`: no `signingKey`, no signature check.
+- `GraphPilot origin guard is not active: ...`: the guard cannot be limited to the Shop API when
+  `shopApiPath` is `/`, so it is not mounted. Serve the Shop API under its own path.
+- The drift check messages, see [Drift check](#drift-check).
+
+The plugin never fails a Vendure startup or an Admin request because the GraphPilot API is down
+or refuses a purge. Two configuration errors do stop startup: `requireSignature: true` without a
+`signingKey`, and a `maxBodySize` that is not a valid size.
+
+## What gets cached
+
+The export annotates the Shop API schema; GraphPilot caches a response only if every field it
+selects is cacheable, and for the shortest lifetime among them.
+
+- **Catalog types**, cached with `cache.defaults`: `Asset`, `Channel`, `Collection`, `Country`,
+  `Facet`, `FacetValue`, `Product`, `ProductOption`, `ProductOptionGroup`, `ProductVariant`,
+  `SearchResponse`, `SearchResult`. Nested non-catalog types (translations, prices, lists)
+  inherit the lifetime of their cached parent.
+- **Catalog root fields**: `activeChannel`, `availableCountries`, `collection`, `collections`,
+  `facet`, `facets`, `product`, `products`, `search`.
+- **Never cached**: `Order`, `Customer`, `CurrentUser` and anything that can lead to them, the
+  root fields `activeCustomer`, `activeOrder`, `eligiblePaymentMethods`,
+  `eligibleShippingMethods`, `me`, `nextOrderStates`, `orderByCode`, and every other root field
+  not in the catalog list. All mutations.
+- **Custom fields** on cached types are left uncached until you list them in `cache.release`,
+  because the plugin cannot know whether a custom field is the same for every visitor. A
+  localized custom field has two coordinates, `Product.customFields.x` and
+  `ProductTranslation.customFields.x`; release both (the export warns when you release only one).
+- **Fields added by other plugins** to cached types are left uncached until released. This
+  includes fields from Vendure's own search plugins, such as `SearchResult.inStock` from
+  `DefaultSearchPlugin` with `indexStockStatus`; the export report names them with a ready-made
+  `cache.release` line. A root field added by a plugin cannot be released; give it a lifetime
+  with `cache.overrides['Query.field']`.
+- **Price guard.** When `taxOptions.taxZoneStrategy` is neither the default nor
+  `AddressBasedTaxZoneStrategy`, or `catalogOptions.productVariantPriceCalculationStrategy` is not
+  the default, prices may differ per customer. Then `ProductVariant.price`,
+  `ProductVariant.priceWithTax`, `ProductVariant.taxRateApplied`, `SearchResult.price` and
+  `SearchResult.priceWithTax` stay uncached unless `cache.allowCustomPricing` is `true`. A
+  subclass of a default strategy counts as custom.
+
+The plugin caches nothing per customer: there is no private caching.
+
+## Channels, languages and currencies
+
+Every cached response is partitioned by channel, language and currency, read the way Vendure
+reads them: the channel token from the query parameter named by `apiOptions.channelTokenKey`
+(default `vendure-token`) if it is non-empty, else from the header of that name; language and
+currency from the `languageCode` and `currencyCode` query parameters. A request without one
+shares a default variant. A request with an empty channel token query parameter bypasses the
+cache.
+
+**Set the allowlists.** Without `cache.channels`, `cache.languages` and `cache.currencies`, any
+`vendure-token`, `languageCode` or `currencyCode` value a caller sends creates its own cache
+variant. With them, a request with an unlisted value bypasses the cache (it is still answered by
+Vendure), so the number of variants is bounded by your lists.
+
+If a request repeats one of these query parameters, the edge reads the first value. Storefronts
+send each at most once.
+
+`channelTokenKey` must not be `x-vc-channel`, `x-vc-language` or `x-vc-currency`, and may only
+contain letters, digits, `_`, `-` and `.`; the export refuses it otherwise.
+
+## The export report
+
+`vendure-graphpilot export` prints what it did and what it left out:
+
+```
+GraphPilot export
+
+  wrote graphpilot/gpilot.toml
+  wrote graphpilot/schema.graphql
+  schema-hash: 362e3522...
+
+Left uncached (4): selecting one makes the response uncached
+  Product.customFields.warrantyMonths  custom field
+  Query.activePaymentMethods           not in the catalog map
+  Query.activeShippingMethods          not in the catalog map
+  SearchResult.inStock                 field added by a plugin
+  Release a field that is the same for every caller with cache.release.
+
+Hint: SearchResult.inStock comes from Vendure's search plugin.
+  If a value up to maxAge old is acceptable, release it in the plugin options:
+  cache: { release: ['SearchResult.inStock'] }
+
+Next: run `gpilot deploy` in graphpilot.
+```
+
+- **Left uncached**: each field with its reason. `custom field` and `field added by a plugin`
+  can be released with `cache.release`; `not in the catalog map` is a root field the plugin does
+  not cache; the price guard reason starts with `price under a custom`. A query selecting one of
+  these fields is not cached at all.
+- **Released**: the `cache.release` entries that matched.
+- **Mutations added by plugins that keep GraphPilot's automatic invalidation**: only core Vendure
+  mutations get `@invalidate(automatic: false)`. A plugin mutation keeps automatic invalidation:
+  GraphPilot purges the entities its response contains. Check that each listed mutation should do
+  that.
+- **Warnings**: release or override entries that match nothing, a released localized custom field
+  without its counterpart, a catalog type missing from the schema, and the price guard.
+
+`--json` prints the same report plus `schemaHash` as JSON and nothing else. `--debug` makes
+GraphPilot send `gp-surrogate-key` on responses, for troubleshooting.
+
+## CLI
+
+The `vendure-graphpilot` command has three subcommands. Each takes `--config <path>`; without it,
+it uses the first of `src/vendure-config.ts`, `vendure-config.ts`, `dist/vendure-config.js` and
+`vendure-config.js` in the working directory. It loads `.env` from the working directory (without
+overriding variables already set) and reads the config file's `config` export, its default
+export, or the first export that looks like a Vendure config.
+
+| Command          | What it does                                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `export`         | Writes `gpilot.toml` and `schema.graphql` to `exportDir` (or `--out <dir>`) and prints the report. Options: `--out`, `--json`, `--debug`. No database connection.                           |
+| `verify`         | Sends one hard purge of `vc:graphpilot-verify` to check `serviceId` and `apiKey`. It shows up on the **Purges** page of the portal. Exit code `1` with the reason if GraphPilot refuses it. |
+| `purge --search` | Soft-purges `vc:search`, every cached search result. Run it after Vendure's pending search index updates (see [Limitations](#limitations)).                                                 |
+
+`verify` and `purge` send even when `logOnly` is set, and need both `serviceId` and `apiKey`.
+
+## Purging
+
+Each rule collects its events for `bufferTimeMs` (default 2 s), then sends the merged keys to
+`POST https://api.graphpilot.io/purge`, at most 1000 keys per call. A soft purge marks entries
+stale, so they are served once more while GraphPilot fetches a fresh copy (within the `swr`
+window); a hard purge removes them.
+
+| Event                                       | Keys                                                                                                    | Mode                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------- |
+| `ProductEvent` updated                      | `Product:id:<id>`, `SearchResult:productId:<id>`                                                        | soft                 |
+| `ProductEvent` deleted                      | `Product:id:<id>`, `SearchResult:productId:<id>`                                                        | hard                 |
+| `ProductEvent` created                      | `q:products`, `vc:search`                                                                               | soft                 |
+| `ProductVariantEvent`                       | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`                | soft, hard on delete |
+| `ProductChannelEvent`                       | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`                                           | hard                 |
+| `ProductVariantChannelEvent`                | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `vc:search`   | hard                 |
+| `StockMovementEvent`                        | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>` per stock movement                       | soft                 |
+| `CollectionModificationEvent`               | `Collection:id:<id>`, `vc:collection:<id>`, `vc:collection-slug:<slug>` for the slug in every language  | soft                 |
+| `CollectionEvent`                           | `Collection:id:<id>`                                                                                    | soft, hard on delete |
+| `FacetEvent`                                | `Facet:id:<id>`, plus `FacetValue:id:<id>` and `vc:facet-value:<id>` for each value loaded on the event | soft, hard on delete |
+| `FacetValueEvent`                           | `FacetValue:id:<id>`, `vc:facet-value:<id>`, `Facet:id:<facetId>`                                       | soft, hard on delete |
+| `AssetEvent`                                | `Asset:id:<id>`                                                                                         | soft                 |
+| `TaxRateEvent`, `ChannelEvent`, `ZoneEvent` | the type keys `Product`, `ProductVariant`, `SearchResponse`                                             | hard                 |
+
+Details:
+
+- `Product:id:<productId>` for a variant is read from the variant's `productId` or loaded
+  `product`; if neither is available it is left out (the variant keys are still purged).
+- A stock movement whose variant relation is not loaded is skipped.
+- `CollectionModificationEvent` fires after Vendure has updated the collection's contents, so its
+  keys are purged once.
+
+**Search lags the index.** Vendure's search plugins update their index through the job queue, a
+moment after the event. So every search-related key (`SearchResult:*`, `vc:search`,
+`vc:facet-value:*`) is purged twice: with the event, and again, soft, after
+`searchRepurgeDelayMs` (default 30 s).
+
+**Failures.** A purge that fails with a network error or a `5xx` is retried after 1, 4 and 16
+seconds; a `4xx` is not retried. Each failure is logged once with plain advice: `401` names
+`GRAPHPILOT_API_KEY`, `403` the missing `cache:purge` permission, `404` `GRAPHPILOT_SERVICE_ID`.
+Keys longer than 1024 characters are dropped with a warning.
+
+### Custom rules
+
+```ts
+import {
+  GraphPilotPlugin,
+  PurgeRule,
+  defaultPurgeRules,
+  entityKey,
+} from '@graphpilot/vendure-plugin';
+import { ProductOptionEvent } from '@vendure/core';
+
+GraphPilotPlugin.init({
+  // ...
+  purgeRules: [
+    ...defaultPurgeRules,
+    // ProductOption is cached but has no default rule.
+    new PurgeRule({
+      eventType: ProductOptionEvent,
+      bufferTimeMs: 5000,
+      handler: (events) => [
+        {
+          keys: events.map((e) => entityKey('ProductOption', 'id', e.entity.id)),
+          soft: true,
+          search: false,
+        },
+      ],
+    }),
+  ],
+});
+```
+
+A handler receives the buffered events and `{ injector }`, and returns batches of
+`{ keys, soft, search }`. `search: true` schedules the delayed second purge for those keys. Keys
+the plugin owns start with `vc:`; use another prefix for your own.
+
+## Runtime tags
+
+On Shop API query responses, the plugin adds a `Surrogate-Key` header (GraphPilot reads it and
+does not pass it on to the client):
+
+- `search(input)`: `vc:search`, plus `vc:collection:<id>` for `collectionId`,
+  `vc:collection-slug:<slug>` for `collectionSlug`, and `vc:facet-value:<id>` for each id in
+  `facetValueFilters` and `facetValueIds`.
+- `collection(id | slug)`: `vc:collection:<id>` or `vc:collection-slug:<slug>`.
+
+These keys are what the purge rules above send, so a search filtered by a collection is refreshed
+when the collection's contents change, even if the cached result was empty.
+
+## Origin guard
+
+With a `signingKey`, the plugin checks GraphPilot's request signature on the Shop API path only.
+
+- **Shadow mode** (`requireSignature: false`): failures are counted and let through. The Vendure
+  log gets a summary on the first failure and after every 100 more, with a count per reason.
+- **Enforce mode** (`requireSignature: true`): failures get `401` with
+  `{"errors":[{"message":"Request signature invalid","extensions":{"code":"GRAPHPILOT_SIGNATURE_INVALID","reason":"<reason>"}}]}`.
+
+Reasons: `missing` (no `gp-timestamp` or `gp-signature`), `stale` (timestamp more than 300
+seconds off), `mismatch`, `unsupported-version` and `body-too-large` (a body above
+`maxBodySize`).
+
+- `OPTIONS` requests (CORS preflights) pass unchecked.
+- `bypassToken`: a request with the matching `x-graphpilot-bypass-token` header passes unsigned.
+  The header is removed before the request reaches Vendure. Use it for a server-side storefront
+  that calls Vendure directly.
+- The signature covers the exact body bytes. The guard reads JSON and form bodies itself.
+  **Requests it cannot read raw fail closed** in enforce mode: a multipart body (such as a file
+  upload through the Shop API) and a compressed body (`Content-Encoding: gzip`) are counted as
+  `mismatch`.
+- `maxBodySize` (default `100kb`, NestJS's default): if you raised Vendure's body size limit, set
+  the same value here. Otherwise larger requests count as `body-too-large`, and enforce mode
+  refuses them. In shadow mode, a body above the limit sent without `Content-Length` (chunked)
+  gets `413` even though shadow mode otherwise lets requests through.
+- Rotating the signing key: pass both keys, `signingKey: [oldKey, newKey]`, until the rotation is
+  done.
+
+## Drift check
+
+At startup (in the server process, not the worker), the plugin hashes the Shop API schema
+together with the export-relevant options, the Shop API path, the channel token key, the pricing
+strategies and the plugin version, and compares it with the `schema-hash` line in
+`<exportDir>/gpilot.toml`:
+
+- Different: a warning, `The Shop API schema or the GraphPilot options changed since the last
+export ...`. The edge still runs the old configuration until you export and deploy again.
+- No `gpilot.toml` (or no hash line in it): an info message, `No GraphPilot export found at ...`.
+
+The check runs in the background and does not delay startup. `driftCheck: false` switches it off.
+
+## What the edge does with the Shop API
+
+The exported `gpilot.toml` declares only the Shop API path as a GraphQL path and keeps
+introspection blocked:
+
+- The Admin API and any other GraphQL path sent through the service hostname are refused with
+  `404` and `NOT_A_GRAPHQL_PATH`. Keep the dashboard on Vendure directly.
+- Introspection through the edge is refused. Run storefront code generation against Vendure
+  directly.
+- Limits per operation: depth 12, 1000 selections, 16384 bytes, measured against Vendure's
+  official storefront starters with headroom.
+
+## Testing helpers
+
+`@graphpilot/vendure-plugin/testing` exports:
+
+- `createFakeGraphPilotApi()`: a local HTTP server that records `POST /purge` calls. Pass its
+  `url` as `apiBaseUrl`; `respondWith(status)` simulates failures.
+- `signRequestForTests({ method, pathAndQuery, body, key })`: the `gp-timestamp` and
+  `gp-signature` headers GraphPilot would send, for testing an origin with the guard enabled.
+
+## Coming from the Stellate plugin
+
+| `@vendure-community/stellate-plugin` | `@graphpilot/vendure-plugin`                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `serviceName`                        | `serviceId`                                                                                                                        |
+| `apiToken`                           | `apiKey` (a GraphPilot API key with `cache:purge`)                                                                                 |
+| `purgeRules`                         | `purgeRules`, same `eventType`. `bufferTime` becomes `bufferTimeMs`; the handler returns key batches instead of calling a service. |
+| `defaultBufferTimeMs`                | `bufferTimeMs`                                                                                                                     |
+| `devMode`                            | `logOnly`                                                                                                                          |
+| `debugLogging`                       | No option. Failures are logged at error level; `logOnly` logs every purge with its keys.                                           |
+| `SearchResponse.cacheIdentifier`     | Not needed: runtime `Surrogate-Key` tags cover search dependencies without a schema extension.                                     |
+
+Beyond purging, this plugin also generates the cache configuration, partitions by channel,
+language and currency, and verifies request signatures.
+
+## Next.js-style storefronts
+
+When the storefront fetches from Vendure on the server and caches in its own data cache (Next.js
+`fetch` caching, ISR), GraphPilot still takes load off Vendure, but the plugin's purges reach
+GraphPilot only, not the storefront's cache. That cache keeps serving its copy until it expires
+by its own rules. Server-side calls that go straight to Vendure can pass the origin guard with
+`bypassToken`.
+
+## Limitations
+
+- **No private caching.** Customer, order and session data is never cached.
+- **Search results lag the index.** A search result cached between the event and the index update
+  is refreshed by the delayed re-purge after `searchRepurgeDelayMs`; if indexing takes longer,
+  raise it. With `bufferUpdates: true` on the search plugin, the index changes only when you run
+  pending updates; run `npx vendure-graphpilot purge --search` right after.
+- **Events buffered at shutdown are dropped.** Events collected in the last `bufferTimeMs` before
+  Vendure stops, and pending delayed search purges, are not sent.
+- **Plugin mutations keep automatic invalidation**, see [The export report](#the-export-report).
+- **Requires a GraphPilot runtime with `@invalidate` support** to deploy the export.
 
 ## License
 

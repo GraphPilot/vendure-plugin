@@ -2,7 +2,7 @@ import { Inject } from '@nestjs/common';
 import { Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
-import { createOriginGuardMiddleware } from './guard/origin-guard.middleware';
+import { registerOriginGuard } from './guard/register-origin-guard';
 import { PurgeService } from './purge/purge.service';
 import { createTaggingPlugin } from './tagging/tagging.apollo-plugin';
 import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './options';
@@ -22,23 +22,7 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
       createTaggingPlugin(() => config.apiOptions.shopApiPath),
     ];
     const options = GraphPilotPlugin.resolvedOptions;
-    if (options && options.guardMode !== 'off') {
-      // `beforeListen` mounts it on Express before NestJS registers its global body parsers,
-      // so the guard reads the raw body bytes first. Prepended so it also runs before any
-      // other early middleware that might consume the body.
-      config.apiOptions.middleware = [
-        {
-          route: '/' + config.apiOptions.shopApiPath.replace(/^\/+|\/+$/g, ''),
-          beforeListen: true,
-          handler: createOriginGuardMiddleware({
-            mode: options.guardMode,
-            keys: options.signingKeys,
-            bypassPaths: options.bypassPaths,
-          }),
-        },
-        ...(config.apiOptions.middleware ?? []),
-      ];
-    }
+    if (options) registerOriginGuard(config, options);
     return config;
   },
   compatibility: '^3.6.0',

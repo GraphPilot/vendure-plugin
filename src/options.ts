@@ -3,6 +3,7 @@ import {
   DEFAULT_BUFFER_TIME_MS,
   DEFAULT_EXPORT_DIR,
   DEFAULT_MAX_AGE,
+  DEFAULT_MAX_BODY_SIZE,
   DEFAULT_SEARCH_REPURGE_DELAY_MS,
   DEFAULT_SWR,
 } from './constants';
@@ -27,7 +28,16 @@ export interface GraphPilotPluginOptions {
   apiKey?: string;
   signingKey?: string | string[];
   requireSignature?: boolean;
-  bypassPaths?: string[];
+  /**
+   * Requests carrying this value in the `x-graphpilot-bypass-token` header pass the origin guard
+   * unsigned, for server-side calls that go straight to Vendure. Empty means disabled.
+   */
+  bypassToken?: string;
+  /**
+   * Largest JSON or form body the origin guard reads on the Shop API, in bytes or as a
+   * body-parser size string such as `'1mb'`. Default `'100kb'`, NestJS's default.
+   */
+  maxBodySize?: string | number;
   logOnly?: boolean;
   purgeRules?: PurgeRule<any>[];
   bufferTimeMs?: number;
@@ -42,7 +52,9 @@ export interface ResolvedOptions {
   apiKey?: string;
   signingKeys: string[];
   requireSignature: boolean;
-  bypassPaths: string[];
+  bypassToken?: string;
+  /** In bytes. */
+  maxBodySize: number;
   purgeRules: PurgeRule<any>[];
   bufferTimeMs: number;
   searchRepurgeDelayMs: number;
@@ -53,6 +65,26 @@ export interface ResolvedOptions {
   purgeMode: PurgeMode;
   guardMode: GuardMode;
   warnings: string[];
+}
+
+const SIZE_UNITS: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+
+/** Parses a size like body-parser does (`'100kb'`, `'1mb'`, 1024 based) into bytes. */
+function parseMaxBodySize(value: string | number): number {
+  let bytes = Number.NaN;
+  if (typeof value === 'number') {
+    bytes = value;
+  } else {
+    const match = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(value);
+    if (match) bytes = Math.floor(Number(match[1]) * SIZE_UNITS[(match[2] ?? 'b').toLowerCase()]);
+  }
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    throw new Error(
+      `GraphPilotPlugin: maxBodySize ${JSON.stringify(value)} is not a valid size. ` +
+        "Use a positive number of bytes or a string such as '100kb' or '1mb'.",
+    );
+  }
+  return bytes;
 }
 
 export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions {
@@ -98,7 +130,8 @@ export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions 
     apiKey: input.apiKey,
     signingKeys,
     requireSignature,
-    bypassPaths: input.bypassPaths ?? [],
+    bypassToken: input.bypassToken ? input.bypassToken : undefined,
+    maxBodySize: parseMaxBodySize(input.maxBodySize ?? DEFAULT_MAX_BODY_SIZE),
     purgeRules: input.purgeRules ?? defaultPurgeRules,
     bufferTimeMs: input.bufferTimeMs ?? DEFAULT_BUFFER_TIME_MS,
     searchRepurgeDelayMs: input.searchRepurgeDelayMs ?? DEFAULT_SEARCH_REPURGE_DELAY_MS,

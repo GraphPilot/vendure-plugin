@@ -53,10 +53,14 @@ export const initialData: InitialData = {
 
 export const productsCsvPath = path.join(__dirname, 'fixtures', 'products.csv');
 
-export function createEnv(plugins: NonNullable<VendureConfig['plugins']>) {
+export function createEnv(
+  plugins: NonNullable<VendureConfig['plugins']>,
+  apiOptions: Partial<VendureConfig['apiOptions']> = {},
+) {
   const config = mergeConfig(testConfig, {
     dbConnectionOptions: { type: 'better-sqlite3', database: '' } as any,
     plugins,
+    apiOptions,
   });
   return createTestEnvironment(config);
 }

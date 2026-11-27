@@ -24,6 +24,38 @@ exports[`annotateSchema on the plain Vendure Shop API > matches the annotation a
   "Facet.valueList @cacheControl(inheritMaxAge: true)",
   "FacetValue @cacheControl(maxAge: 3600, swr: 86400)",
   "FacetValue.translations @cacheControl(inheritMaxAge: true)",
+  "Mutation.addItemToOrder @invalidate(automatic: false)",
+  "Mutation.addItemsToOrder @invalidate(automatic: false)",
+  "Mutation.addPaymentToOrder @invalidate(automatic: false)",
+  "Mutation.adjustOrderLine @invalidate(automatic: false)",
+  "Mutation.applyCouponCode @invalidate(automatic: false)",
+  "Mutation.authenticate @invalidate(automatic: false)",
+  "Mutation.createCustomerAddress @invalidate(automatic: false)",
+  "Mutation.deleteCustomerAddress @invalidate(automatic: false)",
+  "Mutation.login @invalidate(automatic: false)",
+  "Mutation.logout @invalidate(automatic: false)",
+  "Mutation.refreshCustomerVerification @invalidate(automatic: false)",
+  "Mutation.registerCustomerAccount @invalidate(automatic: false)",
+  "Mutation.removeAllOrderLines @invalidate(automatic: false)",
+  "Mutation.removeCouponCode @invalidate(automatic: false)",
+  "Mutation.removeOrderLine @invalidate(automatic: false)",
+  "Mutation.requestPasswordReset @invalidate(automatic: false)",
+  "Mutation.requestUpdateCustomerEmailAddress @invalidate(automatic: false)",
+  "Mutation.resetPassword @invalidate(automatic: false)",
+  "Mutation.setCurrencyCodeForOrder @invalidate(automatic: false)",
+  "Mutation.setCustomerForOrder @invalidate(automatic: false)",
+  "Mutation.setOrderBillingAddress @invalidate(automatic: false)",
+  "Mutation.setOrderCustomFields @invalidate(automatic: false)",
+  "Mutation.setOrderShippingAddress @invalidate(automatic: false)",
+  "Mutation.setOrderShippingMethod @invalidate(automatic: false)",
+  "Mutation.transitionOrderToState @invalidate(automatic: false)",
+  "Mutation.unsetOrderBillingAddress @invalidate(automatic: false)",
+  "Mutation.unsetOrderShippingAddress @invalidate(automatic: false)",
+  "Mutation.updateCustomer @invalidate(automatic: false)",
+  "Mutation.updateCustomerAddress @invalidate(automatic: false)",
+  "Mutation.updateCustomerEmailAddress @invalidate(automatic: false)",
+  "Mutation.updateCustomerPassword @invalidate(automatic: false)",
+  "Mutation.verifyCustomerAccount @invalidate(automatic: false)",
   "Product @cacheControl(maxAge: 3600, swr: 86400)",
   "Product.translations @cacheControl(inheritMaxAge: true)",
   "Product.variantList @cacheControl(inheritMaxAge: true)",
@@ -69,6 +101,7 @@ exports[`annotateSchema on the plain Vendure Shop API > matches the annotation a
 
 exports[`annotateSchema on the plain Vendure Shop API > matches the annotation and report snapshot 2`] = `
 {
+  "mutationsWithAutomaticInvalidation": [],
   "released": [],
   "uncached": [
     {
@@ -82,13 +115,4 @@ exports[`annotateSchema on the plain Vendure Shop API > matches the annotation a
   ],
   "warnings": [],
 }
-`;
-
-exports[`orderSubtreeIgnoredFields > lists every field reachable from Order that returns a catalog type 1`] = `
-[
-  "Address.country",
-  "OrderLine.featuredAsset",
-  "OrderLine.productVariant",
-  "Role.channels",
-]
 `;

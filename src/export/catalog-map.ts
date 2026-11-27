@@ -64,10 +64,14 @@ export const SURROGATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   SearchResult: ['productVariantId', 'productId'],
 };
 
-/** Fields whose value depends on the price and tax strategies (see the price guard). */
+/**
+ * Fields whose value depends on the price and tax strategies (see the price guard).
+ * `taxRateApplied` depends on the tax zone; guarding it also keeps its `TaxRate` subtree uncached.
+ */
 export const PRICE_FIELDS: readonly string[] = [
   'ProductVariant.price',
   'ProductVariant.priceWithTax',
+  'ProductVariant.taxRateApplied',
   'SearchResult.price',
   'SearchResult.priceWithTax',
 ];

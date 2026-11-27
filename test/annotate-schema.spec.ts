@@ -25,7 +25,6 @@ import gql from 'graphql-tag';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { annotateSchema } from '../src/export/annotate-schema';
 import { CATALOG_ROOT_FIELDS, CATALOG_TYPES } from '../src/export/catalog-map';
-import { orderSubtreeIgnoredFields } from '../src/export/order-subtree';
 import { detectVendureFacts } from '../src/export/vendure-facts';
 import type { CacheOptions } from '../src/options';
 import { buildShopSchemas, type ShopSchemas } from './helpers/shop-schema';
@@ -40,6 +39,9 @@ import { buildShopSchemas, type ShopSchemas } from './helpers/shop-schema';
       }
       extend type Query {
         testPluginField: String
+      }
+      extend type Mutation {
+        testPluginMutation: Boolean
       }
     `,
     resolvers: [],
@@ -76,7 +78,12 @@ const noFacts = { customTaxZoneStrategy: false, customPriceStrategy: false };
 
 const pluginConfig: Partial<VendureConfig> = {
   ...testConfig,
-  customFields: { Product: [{ name: 'material', type: 'string', public: true }] },
+  customFields: {
+    Product: [
+      { name: 'material', type: 'string', public: true },
+      { name: 'label', type: 'localeString', public: true },
+    ],
+  },
   plugins: [TestShopExtensionPlugin],
 };
 
@@ -232,8 +239,12 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
     );
   });
 
-  it('writes no annotation on mutations', () => {
-    expect(annotationSummary(annotated).filter((l) => l.startsWith('Mutation.'))).toEqual([]);
+  it('writes no cache hint on mutations', () => {
+    expect(
+      annotationSummary(annotated).filter(
+        (l) => l.startsWith('Mutation.') && l.includes('@cacheControl'),
+      ),
+    ).toEqual([]);
   });
 
   it('matches the annotation and report snapshot', () => {
@@ -262,8 +273,24 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
     expect(o.report.warnings.join('\n')).toContain('Nope.field');
   });
 
-  it('returns the order subtree as ignored fields', () => {
-    expect(out.ignoredFields).toEqual(orderSubtreeIgnoredFields(schemas.schema));
+  it('switches automatic invalidation off on every core mutation', () => {
+    expect(out.sdl).toContain('directive @invalidate(automatic: Boolean) on FIELD_DEFINITION');
+    const mutation = annotated.getMutationType();
+    const fields = Object.keys(mutation?.getFields() ?? {});
+    expect(fields).toContain('addItemToOrder');
+    for (const field of fields) {
+      const d = directives(annotated, `Mutation.${field}`).find(
+        (x) => x.name.value === 'invalidate',
+      );
+      expect(d && argsOf(d), field).toEqual({ automatic: false });
+    }
+    expect(out.report.mutationsWithAutomaticInvalidation).toEqual([]);
+    expect('ignoredFields' in out).toBe(false);
+  });
+
+  it('writes @invalidate only on the mutation type', () => {
+    const lines = annotationSummary(annotated).filter((l) => l.includes('@invalidate'));
+    expect(lines.every((l) => l.startsWith('Mutation.'))).toBe(true);
   });
 });
 
@@ -272,6 +299,7 @@ describe('price guard', () => {
   const priceFields = [
     'ProductVariant.price',
     'ProductVariant.priceWithTax',
+    'ProductVariant.taxRateApplied',
     'SearchResult.price',
     'SearchResult.priceWithTax',
   ];
@@ -301,6 +329,8 @@ describe('price guard', () => {
         priceFields.map((coordinate) => ({ coordinate, reason: 'price-guard' })),
       );
       expect(out.report.warnings.join('\n')).toMatch(/price/i);
+      // The TaxRate subtree is reached only through the guarded field.
+      expect(cacheHint(annotated, 'TaxRate.zone')).toBeUndefined();
     });
   }
 
@@ -376,17 +406,50 @@ describe('custom fields and plugin fields', () => {
     expect(out.report.released).toEqual(['Product.testPluginExtra']);
     expect(out.report.warnings.join('\n')).toContain('Nope.nothing');
   });
-});
 
-describe('orderSubtreeIgnoredFields', () => {
-  it('lists every field reachable from Order that returns a catalog type', async () => {
-    const { schema } = await buildShopSchemas({ ...testConfig, plugins: [] });
-    const fields = orderSubtreeIgnoredFields(schema);
-    expect(fields).toContain('OrderLine.productVariant');
-    expect(fields).toContain('OrderLine.featuredAsset');
-    expect(fields).toEqual([...fields].sort());
-    expect(new Set(fields).size).toBe(fields.length);
-    expect(fields).toMatchSnapshot();
+  it('leaves a plugin mutation with automatic invalidation and reports it', () => {
+    const out = annotateSchema(schemas.schema, cache, noFacts, schemas.coreSchema);
+    const annotated = buildSchema(out.sdl);
+    expect(directives(annotated, 'Mutation.testPluginMutation')).toEqual([]);
+    expect(out.report.mutationsWithAutomaticInvalidation).toEqual(['Mutation.testPluginMutation']);
+    expect(
+      directives(annotated, 'Mutation.addItemToOrder').some((d) => d.name.value === 'invalidate'),
+    ).toBe(true);
+  });
+
+  it('warns when a localized custom field is released under one coordinate only', () => {
+    const one = annotateSchema(
+      schemas.schema,
+      { ...cache, release: ['Product.customFields.label'] },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(one.report.warnings.join('\n')).toContain('ProductTranslation.customFields.label');
+    const reverse = annotateSchema(
+      schemas.schema,
+      { ...cache, release: ['ProductTranslation.customFields.label'] },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(reverse.report.warnings.join('\n')).toContain("'Product.customFields.label'");
+    const both = annotateSchema(
+      schemas.schema,
+      {
+        ...cache,
+        release: ['Product.customFields.label', 'ProductTranslation.customFields.label'],
+      },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(both.report.warnings).toEqual([]);
+    // A non-localized custom field has no translation counterpart.
+    const plain = annotateSchema(
+      schemas.schema,
+      { ...cache, release: ['Product.customFields.material'] },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(plain.report.warnings).toEqual([]);
   });
 });
 

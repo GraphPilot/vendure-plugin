@@ -30,7 +30,6 @@ import {
   PRIVATE_TYPES,
   SURROGATE_KEYS,
 } from './catalog-map';
-import { orderSubtreeIgnoredFields } from './order-subtree';
 import { sortReport, type ExportReport, type UncachedReason } from './report';
 import type { VendureFacts } from './vendure-facts';
 
@@ -54,6 +53,12 @@ const SURROGATE_KEY_DEFINITION = `directive @surrogateKey(
   of: String
   ignore: Boolean
 ) repeatable on SCALAR | OBJECT | FIELD_DEFINITION | INTERFACE | UNION | ENUM`;
+/**
+ * From the GraphPilot directive reference: on a mutation field, `automatic: false` switches
+ * automatic invalidation off for that mutation. An operation purges nothing automatically only if
+ * every selected mutation field carries it; `Surrogate-Key` purges from the origin still apply.
+ */
+const INVALIDATE_DEFINITION = 'directive @invalidate(automatic: Boolean) on FIELD_DEFINITION';
 
 interface Hint {
   maxAge?: number;
@@ -82,13 +87,18 @@ const INHERIT: Hint = { inheritMaxAge: true };
  *
  * `coreSchema` is the Shop API schema built from the same config without plugins and custom
  * fields; a field of a core type that is missing there was added by a plugin.
+ *
+ * Every core `Mutation` field gets `@invalidate(automatic: false)`, so cart and checkout
+ * mutations, whose `Order` responses carry `ProductVariant`, `Product` and `Asset` keys, do not
+ * purge the catalog. The plugin purges on Vendure events instead. Mutations added by plugins keep
+ * automatic invalidation and are listed in `report.mutationsWithAutomaticInvalidation`.
  */
 export function annotateSchema(
   schema: GraphQLSchema,
   cache: Required<CacheOptions>,
   vendureFacts: VendureFacts,
   coreSchema: GraphQLSchema,
-): { sdl: string; ignoredFields: string[]; report: ExportReport } {
+): { sdl: string; report: ExportReport } {
   const catalog = new Set(CATALOG_TYPES);
   const privateTypes = new Set(PRIVATE_TYPES);
   const release = new Set(cache.release);
@@ -275,6 +285,20 @@ export function annotateSchema(
       );
     }
   }
+  warnings.push(...localizedReleaseWarnings(schema, release, usedRelease));
+
+  // Mutations: automatic invalidation off for core mutations only.
+  const invalidateOff = new Set<string>();
+  const mutationsWithAutomaticInvalidation: string[] = [];
+  const mutation = schema.getMutationType();
+  for (const field of Object.values(mutation?.getFields() ?? {})) {
+    const coordinate = `${mutation?.name}.${field.name}`;
+    if (isCoreField(mutation?.name ?? 'Mutation', field.name)) {
+      invalidateOff.add(coordinate);
+    } else {
+      mutationsWithAutomaticInvalidation.push(coordinate);
+    }
+  }
 
   if (priceGuard) {
     warnings.push(
@@ -288,13 +312,49 @@ export function annotateSchema(
     );
   }
 
-  const sdl = printAnnotated(schema, typeHints, fieldHints, warnings);
+  const sdl = printAnnotated(schema, typeHints, fieldHints, invalidateOff, warnings);
   const report = sortReport({
     uncached: [...uncached].map(([coordinate, reason]) => ({ coordinate, reason })),
     released,
+    mutationsWithAutomaticInvalidation,
     warnings,
   });
-  return { sdl, ignoredFields: orderSubtreeIgnoredFields(schema), report };
+  return { sdl, report };
+}
+
+/**
+ * A localized custom field appears twice in the Shop API: on the entity
+ * (`Product.customFields.x`) and on its translation (`ProductTranslation.customFields.x`).
+ * Releasing only one of them leaves the other uncached, which is rarely intended.
+ */
+function localizedReleaseWarnings(
+  schema: GraphQLSchema,
+  release: Set<string>,
+  usedRelease: Set<string>,
+): string[] {
+  const warnings: string[] = [];
+  for (const coordinate of release) {
+    if (!usedRelease.has(coordinate)) continue;
+    const match = /^(\w+)\.customFields\.(\w+)$/.exec(coordinate);
+    if (!match) continue;
+    const [, owner, name] = match;
+    const counterpart = owner.endsWith('Translation')
+      ? owner.slice(0, -'Translation'.length)
+      : `${owner}Translation`;
+    const other = `${counterpart}.customFields.${name}`;
+    if (release.has(other)) continue;
+    const type = schema.getType(counterpart);
+    if (!isObjectType(type)) continue;
+    const container = type.getFields().customFields;
+    const named = container && getNamedType(container.type);
+    if (isObjectType(named) && named.getFields()[name]) {
+      warnings.push(
+        `cache.release lists '${coordinate}' but not '${other}', the same localized custom ` +
+          'field on the other type; that one stays uncached.',
+      );
+    }
+  }
+  return warnings;
 }
 
 function pricingReason(facts: VendureFacts): string {
@@ -335,6 +395,7 @@ function printAnnotated(
   schema: GraphQLSchema,
   typeHints: Map<string, Hint>,
   fieldHints: Map<string, Hint>,
+  invalidateOff: Set<string>,
   warnings: string[],
 ): string {
   const doc = parse(printSchema(schema));
@@ -344,8 +405,12 @@ function printAnnotated(
     fields: readonly FieldDefinitionNode[] | undefined,
   ): FieldDefinitionNode[] | undefined =>
     fields?.map((f) => {
-      const hint = fieldHints.get(`${typeName}.${f.name.value}`);
-      return hint ? { ...f, directives: [...(f.directives ?? []), cacheControl(hint)] } : f;
+      const coordinate = `${typeName}.${f.name.value}`;
+      const added: ConstDirectiveNode[] = [];
+      const hint = fieldHints.get(coordinate);
+      if (hint) added.push(cacheControl(hint));
+      if (invalidateOff.has(coordinate)) added.push(invalidateAutomaticOff());
+      return added.length > 0 ? { ...f, directives: [...(f.directives ?? []), ...added] } : f;
     });
 
   const annotateType = <T extends ObjectTypeDefinitionNode | InterfaceTypeDefinitionNode>(
@@ -379,6 +444,7 @@ function printAnnotated(
   add(!!schema.getDirective('cacheControl'), '@cacheControl', CACHE_CONTROL_DEFINITION);
   add(!!schema.getType('CacheControlScope'), 'CacheControlScope', CACHE_CONTROL_SCOPE_DEFINITION);
   add(!!schema.getDirective('surrogateKey'), '@surrogateKey', SURROGATE_KEY_DEFINITION);
+  add(!!schema.getDirective('invalidate'), '@invalidate', INVALIDATE_DEFINITION);
 
   return print({ ...annotated, definitions: [...prepend, ...annotated.definitions] }) + '\n';
 }
@@ -395,6 +461,16 @@ function cacheControl(hint: Hint): ConstDirectiveNode {
     });
   }
   return directive('cacheControl', args);
+}
+
+function invalidateAutomaticOff(): ConstDirectiveNode {
+  return directive('invalidate', [
+    {
+      kind: Kind.ARGUMENT,
+      name: { kind: Kind.NAME, value: 'automatic' },
+      value: { kind: Kind.BOOLEAN, value: false },
+    },
+  ]);
 }
 
 function surrogateKey(of: string): ConstDirectiveNode {

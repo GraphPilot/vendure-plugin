@@ -9,6 +9,8 @@ export interface UncachedField {
 export interface ExportReport {
   uncached: UncachedField[];
   released: string[];
+  /** Mutations added by plugins: they keep GraphPilot's automatic invalidation. */
+  mutationsWithAutomaticInvalidation: string[];
   warnings: string[];
 }
 
@@ -19,6 +21,9 @@ export function sortReport(report: ExportReport): ExportReport {
       (a, b) => compare(a.coordinate, b.coordinate) || compare(a.reason, b.reason),
     ),
     released: [...new Set(report.released)].sort(compare),
+    mutationsWithAutomaticInvalidation: [...report.mutationsWithAutomaticInvalidation].sort(
+      compare,
+    ),
     warnings: report.warnings,
   };
 }

@@ -3,6 +3,7 @@ import { Logger, PluginCommonModule, VendurePlugin } from '@vendure/core';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { GRAPHPILOT_OPTIONS, LOGGER_CTX } from './constants';
 import { PurgeService } from './purge/purge.service';
+import { createTaggingPlugin } from './tagging/tagging.apollo-plugin';
 import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './options';
 
 @VendurePlugin({
@@ -14,6 +15,13 @@ import { GraphPilotPluginOptions, ResolvedOptions, resolveOptions } from './opti
     },
     PurgeService,
   ],
+  configuration: (config) => {
+    config.apiOptions.apolloServerPlugins = [
+      ...(config.apiOptions.apolloServerPlugins ?? []),
+      createTaggingPlugin(() => config.apiOptions.shopApiPath),
+    ];
+    return config;
+  },
   compatibility: '^3.6.0',
 })
 export class GraphPilotPlugin implements OnApplicationBootstrap {

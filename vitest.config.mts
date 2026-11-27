@@ -5,6 +5,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.spec.ts', 'e2e/**/*.e2e-spec.ts'],
     environment: 'node',
+    // e2e suites boot Vendure on a fixed port
+    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 120_000,
   },

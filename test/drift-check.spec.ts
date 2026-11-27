@@ -41,17 +41,24 @@ describe('checkDrift', () => {
 });
 
 describe('driftWarning', () => {
-  it('names the export and deploy commands on drift', () => {
-    expect(driftWarning({ status: 'drift' }, './graphpilot/gpilot.toml')).toContain(
-      'vendure-graphpilot export && gpilot deploy',
-    );
+  const DEPLOY =
+    'vendure-graphpilot export && gpilot deploy --config /srv/shop/graphpilot/gpilot.toml --schema /srv/shop/graphpilot/schema.graphql';
+
+  it('names the export command and a deploy that reads the exported files, on drift', () => {
+    expect(driftWarning({ status: 'drift' }, '/srv/shop/graphpilot/gpilot.toml')).toContain(DEPLOY);
   });
 
-  it('gives a setup hint without an export, and nothing when in sync', () => {
-    expect(driftWarning({ status: 'no-export' }, './graphpilot/gpilot.toml')).toContain(
-      'vendure-graphpilot export',
+  it('gives the same commands without an export, and nothing when in sync', () => {
+    expect(driftWarning({ status: 'no-export' }, '/srv/shop/graphpilot/gpilot.toml')).toContain(
+      DEPLOY,
     );
     expect(driftWarning({ status: 'in-sync' }, 'x')).toBeUndefined();
+  });
+
+  it('quotes paths with spaces', () => {
+    expect(driftWarning({ status: 'drift' }, '/srv/my shop/gp/gpilot.toml')).toContain(
+      "gpilot deploy --config '/srv/my shop/gp/gpilot.toml' --schema '/srv/my shop/gp/schema.graphql'",
+    );
   });
 });
 

@@ -426,6 +426,12 @@ strategies and the plugin version, and compares it with the `schema-hash` line i
 export ...`. The edge still runs the old configuration until you export and deploy again.
 - No `gpilot.toml` (or no hash line in it): an info message, `No GraphPilot export found at ...`.
 
+Both messages end with the commands to run from the Vendure project directory, with the resolved
+export directory filled in:
+`vendure-graphpilot export && gpilot deploy --config <exportDir>/gpilot.toml --schema <exportDir>/schema.graphql`.
+`gpilot deploy` without `--config` and `--schema` reads the files from its working directory
+only.
+
 The check runs in the background and does not delay startup. `driftCheck: false` switches it off.
 
 ## What the edge does with the Shop API

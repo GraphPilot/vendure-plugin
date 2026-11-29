@@ -16,11 +16,28 @@ function isUnder(pathname: string, route: string): boolean {
 }
 
 /**
+ * Most query pairs Express's default ('simple') query parser reads; it drops the rest. It counts
+ * every `&`-separated segment, empty ones included.
+ */
+export const MAX_QUERY_PAIRS = 1000;
+
+function refuse(res: ServerResponse, error: object): void {
+  const body = JSON.stringify({ errors: [error] });
+  res.statusCode = 400;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('content-length', Buffer.byteLength(body));
+  res.end(body);
+}
+
+/**
  * Express middleware that answers `400` when one of `names` appears more than once in the query
  * string. The edge files a response under the first value, while Vendure does not read a
  * repeated parameter as that value (it falls back to its default), so without this check a
  * response for the default language, currency or channel could be cached under another value.
  * Names are compared after percent-decoding, as Vendure reads them.
+ *
+ * It also answers `400` to a query string with more than `MAX_QUERY_PAIRS` pairs: Vendure would
+ * not see a parameter after them, while the edge still files the response under it.
  */
 export function createDuplicateParameterMiddleware(names: string[], exemptRoute?: string) {
   return function graphPilotDuplicateParameterCheck(req: Req, res: ServerResponse, next: Next) {
@@ -29,21 +46,20 @@ export function createDuplicateParameterMiddleware(names: string[], exemptRoute?
     const queryStart = target.indexOf('?');
     if (queryStart === -1) return next();
     if (exemptRoute && isUnder(target.slice(0, queryStart), exemptRoute)) return next();
-    const params = new URLSearchParams(target.slice(queryStart + 1));
+    const query = target.slice(queryStart + 1);
+    if (query.split('&').length > MAX_QUERY_PAIRS) {
+      return refuse(res, {
+        message: `Query string has more than ${MAX_QUERY_PAIRS} parameters`,
+        extensions: { code: 'GRAPHPILOT_TOO_MANY_PARAMETERS' },
+      });
+    }
+    const params = new URLSearchParams(query);
     const repeated = names.find((name) => params.getAll(name).length > 1);
     if (repeated === undefined) return next();
-    const body = JSON.stringify({
-      errors: [
-        {
-          message: `Query parameter ${repeated} appears more than once`,
-          extensions: { code: 'GRAPHPILOT_DUPLICATE_PARAMETER', parameter: repeated },
-        },
-      ],
+    refuse(res, {
+      message: `Query parameter ${repeated} appears more than once`,
+      extensions: { code: 'GRAPHPILOT_DUPLICATE_PARAMETER', parameter: repeated },
     });
-    res.statusCode = 400;
-    res.setHeader('content-type', 'application/json; charset=utf-8');
-    res.setHeader('content-length', Buffer.byteLength(body));
-    res.end(body);
   };
 }
 

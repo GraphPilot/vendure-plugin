@@ -136,6 +136,25 @@ describe('runtime dependency tags', () => {
     expect(once.status).toBe(200);
   });
 
+  it('refuses more than 1000 query pairs with 400, so a parameter cannot hide behind them', async () => {
+    // Express keeps the first 1000 pairs, so Vendure would not see this languageCode while the
+    // edge files the response under it.
+    const filler = Array.from({ length: 1000 }, (_, i) => `k${i}=1`).join('&');
+    const res = await env.shopClient.fetch(
+      `http://localhost:3050/shop-api?${filler}&languageCode=de`,
+      { method: 'POST', body: JSON.stringify({ query: QUERY }) },
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      errors: [
+        {
+          message: 'Query string has more than 1000 parameters',
+          extensions: { code: 'GRAPHPILOT_TOO_MANY_PARAMETERS' },
+        },
+      ],
+    });
+  });
+
   it('does not check the Admin API for repeated parameters', async () => {
     const res = await env.adminClient.fetch(
       'http://localhost:3050/admin-api?languageCode=en&languageCode=xx',

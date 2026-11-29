@@ -45,6 +45,35 @@ describe('duplicate parameter middleware', () => {
     expect(body.errors[0].message).toMatch(/more than once/);
   });
 
+  const pairs = (n: number) => Array.from({ length: n }, (_, i) => `k${i}=1`).join('&');
+
+  it.each([
+    // Express's parser keeps 1000 pairs, so Vendure would not see a parameter after them.
+    `/shop-api?${pairs(1000)}&languageCode=de`,
+    `/shop-api?${pairs(1000)}&languageCode=de&languageCode=xx`,
+    `/shop-api?${pairs(1001)}`,
+    // Empty pairs count too: Express's parser counts them against its limit.
+    `/shop-api?${'&'.repeat(1000)}languageCode=de`,
+  ])('answers 400 for more than 1000 query pairs (%#)', (url) => {
+    const { res, next } = call(url);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).toMatch(/^application\/json/);
+    expect(JSON.parse(res.body)).toEqual({
+      errors: [
+        {
+          message: 'Query string has more than 1000 parameters',
+          extensions: { code: 'GRAPHPILOT_TOO_MANY_PARAMETERS' },
+        },
+      ],
+    });
+  });
+
+  it('passes exactly 1000 query pairs', () => {
+    const { next } = call(`/shop-api?${pairs(999)}&languageCode=de`);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it('names the repeated parameter', () => {
     const { res } = call('/shop-api?currencyCode=EUR&currencyCode=USD');
     expect(JSON.parse(res.body).errors[0].extensions.parameter).toBe('currencyCode');

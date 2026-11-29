@@ -246,6 +246,12 @@ plugin answers a Shop API request that repeats `languageCode`, `currencyCode` or
 `{"errors":[{"message":"Query parameter <name> appears more than once","extensions":{"code":"GRAPHPILOT_DUPLICATE_PARAMETER","parameter":"<name>"}}]}`,
 whether or not the origin guard is on. GraphPilot does not store a `4xx` response by default.
 
+**Long query strings are refused.** Express reads at most 1000 query pairs (every `&`-separated
+part counts, empty ones too) and drops the rest, so Vendure would not see a `languageCode`,
+`currencyCode` or channel token placed after them while the edge still files the response under
+it. A Shop API request whose query string has more than 1000 pairs gets `400` and
+`{"errors":[{"message":"Query string has more than 1000 parameters","extensions":{"code":"GRAPHPILOT_TOO_MANY_PARAMETERS"}}]}`.
+
 `channelTokenKey` must not be `x-vc-channel`, `x-vc-language` or `x-vc-currency`, and may only
 contain letters, digits, `_`, `-` and `.`; the export refuses it otherwise.
 

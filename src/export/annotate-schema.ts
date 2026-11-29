@@ -85,7 +85,11 @@ const INHERIT: Hint = { inheritMaxAge: true };
  * - Within cached types, custom fields, fields added by plugins and (under the price guard) price
  *   fields get an explicit `maxAge: 0`: GraphPilot takes the minimum over all selected fields, so
  *   selecting one leaves the response uncached. `cache.release` lifts that for a field.
- * - Customer, order and session data and everything not in the catalog map stays unannotated.
+ * - Every root query field outside the catalog map (core or added by a plugin) gets an explicit
+ *   `maxAge: 0`, unless `cache.overrides` names it; otherwise a root field returning a catalog
+ *   type would take that type's lifetime.
+ * - Customer, order and session types and everything else not in the catalog map stay
+ *   unannotated.
  *
  * `coreSchema` is the Shop API schema built from the same config without plugins and custom
  * fields; a field of a core type that is missing there was added by a plugin.
@@ -237,6 +241,10 @@ export function annotateSchema(
       if (!isLeafType(named) && !catalog.has(named.name)) visitComposite(named);
       continue;
     }
+    // Explicit 0, not left out: a field without a hint takes its return type's hint, so a root
+    // field returning `Product` would otherwise be cached with Product's public lifetime.
+    // `cache.overrides` below replaces it.
+    fieldHints.set(coordinate, UNCACHED);
     if (!isCoreField('Query', field.name)) {
       uncached.set(coordinate, 'plugin-field');
       if (release.has(coordinate)) {

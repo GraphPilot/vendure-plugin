@@ -199,7 +199,10 @@ selects is cacheable, and for the shortest lifetime among them.
 - **Never cached**: `Order`, `Customer`, `CurrentUser` and anything that can lead to them, the
   root fields `activeCustomer`, `activeOrder`, `eligiblePaymentMethods`,
   `eligibleShippingMethods`, `me`, `nextOrderStates`, `orderByCode`, and every other root field
-  not in the catalog list. All mutations.
+  not in the catalog list, including root fields added by plugins. Each of these root fields gets
+  an explicit `@cacheControl(maxAge: 0)`, so one that returns a catalog type (a plugin's
+  `myRecommendations: [Product!]!`, say) does not take that type's lifetime; only a
+  `cache.overrides['Query.field']` entry caches it. All mutations.
 - **Custom fields** on cached types are left uncached until you list them in `cache.release`,
   because the plugin cannot know whether a custom field is the same for every visitor. A
   localized custom field has two coordinates, `Product.customFields.x` and

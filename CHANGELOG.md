@@ -9,7 +9,8 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
 - `vendure-graphpilot export` writes `gpilot.toml` and an annotated `schema.graphql` for the Shop
   API from the Vendure config, without a database. Catalog types and root fields are cached with
   `cache.defaults` (`maxAge` 3600, `swr` 86400); customer, order and session data is never
-  cached. Custom fields and fields added by plugins stay uncached until listed in
+  cached. Every other root field, including one added by a plugin, gets an explicit `maxAge` of
+  0 unless `cache.overrides` names it. Custom fields and fields added by plugins stay uncached until listed in
   `cache.release`; `cache.overrides` sets lifetimes per type or field. A price guard leaves
   price fields uncached under a custom tax zone or price calculation strategy unless
   `cache.allowCustomPricing` is set. The export prints a report of everything it left uncached.

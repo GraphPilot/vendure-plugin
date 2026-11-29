@@ -39,6 +39,7 @@ import { buildShopSchemas, type ShopSchemas } from './helpers/shop-schema';
       }
       extend type Query {
         testPluginField: String
+        testPluginProducts: [Product!]!
       }
       extend type Mutation {
         testPluginMutation: Boolean
@@ -199,7 +200,7 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
     expect(keys).toEqual([{ of: 'productVariantId' }, { of: 'productId' }]);
   });
 
-  it('leaves customer, order and session fields unannotated', () => {
+  it('gives customer, order and session root fields maxAge 0 and leaves their types unannotated', () => {
     for (const field of [
       'activeOrder',
       'activeCustomer',
@@ -210,7 +211,7 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
       'eligiblePaymentMethods',
       'nextOrderStates',
     ]) {
-      expect(cacheHint(annotated, `Query.${field}`), field).toBeUndefined();
+      expect(cacheHint(annotated, `Query.${field}`), field).toEqual({ maxAge: 0 });
     }
     for (const type of ['Order', 'Customer', 'CurrentUser', 'OrderLine']) {
       expect(cacheHint(annotated, type), type).toBeUndefined();
@@ -228,6 +229,22 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
     expect(cacheHint(annotated, 'CustomerList.items')).toBeUndefined();
     expect(cacheHint(annotated, 'CustomerGroup.customers')).toBeUndefined();
     expect(cacheHint(annotated, 'TaxRate.customerGroup')).toEqual({ inheritMaxAge: true });
+  });
+
+  it('gives every root query field outside the catalog map maxAge 0', () => {
+    const catalogRoots = new Set<string>(CATALOG_ROOT_FIELDS);
+    const query = annotated.getQueryType();
+    for (const name of Object.keys(query?.getFields() ?? {})) {
+      if (catalogRoots.has(name)) continue;
+      expect(cacheHint(annotated, `Query.${name}`), name).toEqual({ maxAge: 0 });
+    }
+    const o = annotateSchema(
+      schemas.schema,
+      { ...cache, overrides: { 'Query.activeShippingMethods': { maxAge: 60 } } },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(cacheHint(buildSchema(o.sdl), 'Query.activeShippingMethods')).toEqual({ maxAge: 60 });
   });
 
   it('reports unknown root query fields as not-in-catalog-map', () => {
@@ -386,13 +403,38 @@ describe('custom fields and plugin fields', () => {
     const out = annotateSchema(schemas.schema, cache, noFacts, schemas.coreSchema);
     const annotated = buildSchema(out.sdl);
     expect(cacheHint(annotated, 'Product.testPluginExtra')).toEqual({ maxAge: 0 });
-    expect(cacheHint(annotated, 'Query.testPluginField')).toBeUndefined();
+    expect(cacheHint(annotated, 'Query.testPluginField')).toEqual({ maxAge: 0 });
     expect(out.report.uncached).toEqual(
       expect.arrayContaining([
         { coordinate: 'Product.testPluginExtra', reason: 'plugin-field' },
         { coordinate: 'Query.testPluginField', reason: 'plugin-field' },
       ]),
     );
+  });
+
+  it('gives a plugin root field returning a catalog type maxAge 0, so it does not inherit', () => {
+    const out = annotateSchema(schemas.schema, cache, noFacts, schemas.coreSchema);
+    const annotated = buildSchema(out.sdl);
+    // Without an explicit 0 the edge would use Product's public 3600 s for this field.
+    expect(cacheHint(annotated, 'Query.testPluginProducts')).toEqual({ maxAge: 0 });
+    expect(out.report.uncached).toContainEqual({
+      coordinate: 'Query.testPluginProducts',
+      reason: 'plugin-field',
+    });
+  });
+
+  it('caches a plugin root field returning a catalog type with an override', () => {
+    const out = annotateSchema(
+      schemas.schema,
+      { ...cache, overrides: { 'Query.testPluginProducts': { maxAge: 120, swr: 60 } } },
+      noFacts,
+      schemas.coreSchema,
+    );
+    expect(cacheHint(buildSchema(out.sdl), 'Query.testPluginProducts')).toEqual({
+      maxAge: 120,
+      swr: 60,
+    });
+    expect(out.report.uncached.map((u) => u.coordinate)).not.toContain('Query.testPluginProducts');
   });
 
   it('lets a released plugin field inherit', () => {

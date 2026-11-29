@@ -94,6 +94,21 @@ function pickOperation(
 }
 
 /**
+ * The supplied variables plus the operation's default value for every variable that was not
+ * supplied, as GraphQL execution sees them. A supplied `null` stays `null`.
+ */
+function withDefaults(op: OperationDefinitionNode, variables: Vars): Vars {
+  const out: Vars = { ...variables };
+  for (const def of op.variableDefinitions ?? []) {
+    const name = def.variable.name.value;
+    if (def.defaultValue && !Object.prototype.hasOwnProperty.call(variables, name)) {
+      out[name] = valueFromASTUntyped(def.defaultValue);
+    }
+  }
+  return out;
+}
+
+/**
  * Runtime dependency keys of a Shop API query: the `vc:` keys the purge rules
  * emit when something that could change the result is edited. Mutations,
  * subscriptions, introspection and unrelated fields give no keys.
@@ -105,6 +120,7 @@ export function dependencyKeys(
 ): string[] {
   const op = pickOperation(operation, operationName);
   if (!op || op.operation !== 'query') return [];
+  variables = withDefaults(op, variables);
   const fragments = new Map<string, FragmentDefinitionNode>();
   for (const def of operation.definitions) {
     if (def.kind === Kind.FRAGMENT_DEFINITION) fragments.set(def.name.value, def);

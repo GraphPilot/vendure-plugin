@@ -405,6 +405,9 @@ does not pass it on to the client):
   `facetValueFilters` and `facetValueIds`.
 - `collection(id | slug)`: `vc:collection:<id>` or `vc:collection-slug:<slug>`.
 
+Arguments are read after resolving variables; a variable the request leaves out takes the
+default value from the operation's variable definition.
+
 These keys are what the purge rules above send, so a search filtered by a collection is refreshed
 when the collection's contents change, even if the cached result was empty.
 

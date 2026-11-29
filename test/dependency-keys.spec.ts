@@ -65,6 +65,43 @@ describe('dependencyKeys', () => {
     ]);
   });
 
+  it('applies a variable default when the variable is not supplied', () => {
+    const q = gql`
+      query ($slug: String = "shoes") {
+        collection(slug: $slug) {
+          id
+        }
+      }
+    `;
+    expect(dependencyKeys(q, {})).toEqual(['vc:collection-slug:shoes']);
+    // A supplied value wins over the default, null included.
+    expect(dependencyKeys(q, { slug: 'hats' })).toEqual(['vc:collection-slug:hats']);
+    expect(dependencyKeys(q, { slug: null })).toEqual([]);
+  });
+
+  it('applies variable defaults inside a search input', () => {
+    const whole = gql`
+      query ($input: SearchInput! = { collectionId: 4, facetValueIds: [7] }) {
+        search(input: $input) {
+          totalItems
+        }
+      }
+    `;
+    expect(dependencyKeys(whole, {})).toEqual(['vc:search', 'vc:collection:4', 'vc:facet-value:7']);
+    const nested = gql`
+      query ($collection: String = "electronics", $facet: ID = 9) {
+        search(input: { collectionSlug: $collection, facetValueFilters: [{ and: $facet }] }) {
+          totalItems
+        }
+      }
+    `;
+    expect(dependencyKeys(nested, {})).toEqual([
+      'vc:search',
+      'vc:collection-slug:electronics',
+      'vc:facet-value:9',
+    ]);
+  });
+
   it('tags collection queries by id and slug', () => {
     expect(
       dependencyKeys(

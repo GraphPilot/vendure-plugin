@@ -58,6 +58,7 @@ describe('resolveOptions', () => {
   it('fills defaults', () => {
     const r = resolveOptions({});
     expect(r.bufferTimeMs).toBe(2000);
+    expect(r.maxBufferWaitMs).toBe(10000);
     expect(r.searchRepurgeDelayMs).toBe(30000);
     expect(r.exportDir).toBe('./graphpilot');
     expect(r.driftCheck).toBe(true);
@@ -74,10 +75,12 @@ describe('resolveOptions', () => {
   it('keeps user supplied values over defaults', () => {
     const r = resolveOptions({
       bufferTimeMs: 5,
+      maxBufferWaitMs: 50,
       apiBaseUrl: 'http://localhost:1',
       cache: { defaults: { maxAge: 1, swr: 2 } },
     });
     expect(r.bufferTimeMs).toBe(5);
+    expect(r.maxBufferWaitMs).toBe(50);
     expect(r.apiBaseUrl).toBe('http://localhost:1');
     expect(r.cache.defaults).toEqual({ maxAge: 1, swr: 2 });
   });

@@ -25,7 +25,8 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   parameters gets `400` with code `GRAPHPILOT_DUPLICATE_PARAMETER`.
 - Purges on Vendure events (products, variants, stock, collections, facets, product options and
   option groups, assets, countries, tax rates, channels, zones), buffered for `bufferTimeMs`
-  (default 2000), soft by default, at most 1000 keys per call, retried on network errors, `408`,
+  (default 2000) after the last event and at most `maxBufferWaitMs` (default 10000) after the
+  first, soft by default, at most 1000 keys per call, retried on network errors, `408`,
   `429` and `5xx` (honoring `Retry-After`). Search-related keys get a second soft purge
   after `searchRepurgeDelayMs` (default 30000). Every product update and every variant creation
   or update soft-purges `vc:search`, so cached searches pick up items that newly match them.

@@ -3,6 +3,7 @@ import {
   DEFAULT_BUFFER_TIME_MS,
   DEFAULT_EXPORT_DIR,
   DEFAULT_MAX_AGE,
+  DEFAULT_MAX_BUFFER_WAIT_MS,
   DEFAULT_MAX_BODY_SIZE,
   DEFAULT_SEARCH_REPURGE_DELAY_MS,
   DEFAULT_SWR,
@@ -47,6 +48,11 @@ export interface GraphPilotPluginOptions {
   logOnly?: boolean;
   purgeRules?: PurgeRule<any>[];
   bufferTimeMs?: number;
+  /**
+   * Longest time a rule holds its first buffered event, in milliseconds, so a steady stream of
+   * events cannot postpone a purge forever. Default `10000`.
+   */
+  maxBufferWaitMs?: number;
   searchRepurgeDelayMs?: number;
   apiBaseUrl?: string;
   exportDir?: string;
@@ -69,6 +75,7 @@ export interface ResolvedOptions {
   maxBodySize: number;
   purgeRules: PurgeRule<any>[];
   bufferTimeMs: number;
+  maxBufferWaitMs: number;
   searchRepurgeDelayMs: number;
   apiBaseUrl: string;
   exportDir: string;
@@ -147,6 +154,7 @@ export function resolveOptions(input: GraphPilotPluginOptions): ResolvedOptions 
     maxBodySize: parseMaxBodySize(input.maxBodySize ?? DEFAULT_MAX_BODY_SIZE),
     purgeRules: input.purgeRules ?? defaultPurgeRules,
     bufferTimeMs: input.bufferTimeMs ?? DEFAULT_BUFFER_TIME_MS,
+    maxBufferWaitMs: input.maxBufferWaitMs ?? DEFAULT_MAX_BUFFER_WAIT_MS,
     searchRepurgeDelayMs: input.searchRepurgeDelayMs ?? DEFAULT_SEARCH_REPURGE_DELAY_MS,
     apiBaseUrl: input.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     exportDir: input.exportDir ?? DEFAULT_EXPORT_DIR,

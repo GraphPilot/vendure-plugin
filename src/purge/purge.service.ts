@@ -12,6 +12,8 @@ interface RuleState {
   rule: PurgeRule<any>;
   events: unknown[];
   timer?: ReturnType<typeof setTimeout>;
+  /** When the oldest event in `events` arrived, for `maxBufferWaitMs`. */
+  firstEventAt?: number;
 }
 
 interface PendingRepurge {
@@ -47,11 +49,16 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
       this.states.push(state);
       this.subscriptions.push(
         this.eventBus.ofType(rule.eventType).subscribe((event) => {
+          const now = Date.now();
+          if (state.events.length === 0) state.firstEventAt = now;
           state.events.push(event);
           if (state.timer) clearTimeout(state.timer);
+          // Flush `bufferTimeMs` after the last event, but at most `maxBufferWaitMs` after the
+          // first, so a steady stream of events cannot postpone the purge forever.
+          const deadline = (state.firstEventAt ?? now) + this.options.maxBufferWaitMs - now;
           state.timer = setTimeout(
             () => this.track(this.flushRule(state)),
-            rule.bufferTimeMs ?? this.options.bufferTimeMs,
+            Math.max(0, Math.min(rule.bufferTimeMs ?? this.options.bufferTimeMs, deadline)),
           );
           state.timer.unref?.();
         }),
@@ -121,6 +128,7 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
     state.timer = undefined;
     const events = state.events;
     state.events = [];
+    state.firstEventAt = undefined;
     if (events.length === 0) return;
 
     const merged = new Map<boolean, Set<string>>();

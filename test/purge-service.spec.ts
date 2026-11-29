@@ -60,6 +60,46 @@ describe('PurgeService', () => {
     service.onApplicationShutdown();
   });
 
+  it('flushes after maxBufferWaitMs even while events keep arriving', async () => {
+    const calls: string[][] = [];
+    const subject = new Subject<FakeEvent>();
+    const options = resolveOptions({
+      purgeRules: [
+        new PurgeRule<any>({
+          eventType: FakeEvent as any,
+          handler: (events) => [{ keys: [`n${events.length}`], soft: true, search: false }],
+        }),
+      ],
+      bufferTimeMs: 40,
+      maxBufferWaitMs: 100,
+    });
+    const service = new PurgeService(options, { ofType: () => subject } as any, {} as any);
+    (service as any).client = {
+      purge: async (b: { keys: string[] }) => void calls.push(b.keys),
+      healthy: true,
+    };
+    service.onApplicationBootstrap();
+    // One event every bufferTimeMs / 2 for 4.5 max-wait periods: the debounce alone never fires.
+    const start = Date.now();
+    while (Date.now() - start < 450) {
+      subject.next(new FakeEvent());
+      await wait(20);
+    }
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    service.onApplicationShutdown();
+  });
+
+  it('still waits bufferTimeMs after the last event when events are sparse', async () => {
+    const calls: string[][] = [];
+    const { service, subject } = setup(async (b) => void calls.push(b.keys));
+    subject.next(new FakeEvent());
+    await wait(5);
+    expect(calls).toHaveLength(0);
+    await wait(30);
+    expect(calls).toHaveLength(1);
+    service.onApplicationShutdown();
+  });
+
   it('logs a handler that returns a non-iterable instead of throwing', async () => {
     const error = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
     const subject = new Subject<FakeEvent>();

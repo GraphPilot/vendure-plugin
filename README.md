@@ -152,7 +152,8 @@ plugin does not read environment variables itself.
 | `maxBodySize`          | `string \| number`   | `'100kb'`                     | Largest JSON or form body the origin guard reads on the Shop API, in bytes or as a size such as `'1mb'`. If you raised Vendure's body limit, set the same value here.         |
 | `logOnly`              | `boolean`            | `false`                       | Log purges with their keys instead of sending them, even with credentials.                                                                                                    |
 | `purgeRules`           | `PurgeRule[]`        | `defaultPurgeRules`           | The rules that turn Vendure events into purges. Replaces the defaults; spread `defaultPurgeRules` to extend them.                                                             |
-| `bufferTimeMs`         | `number`             | `2000`                        | How long a rule collects events before it purges. A rule's own `bufferTimeMs` wins.                                                                                           |
+| `bufferTimeMs`         | `number`             | `2000`                        | A rule purges this long after its last event. A rule's own `bufferTimeMs` wins.                                                                                               |
+| `maxBufferWaitMs`      | `number`             | `10000`                       | Longest time a rule holds its first buffered event, so a steady stream of events cannot postpone a purge forever. Caps `bufferTimeMs`.                                        |
 | `searchRepurgeDelayMs` | `number`             | `30000`                       | Delay of the second, soft purge of search-related keys (see [Purging](#purging)).                                                                                             |
 | `apiBaseUrl`           | `string`             | `'https://api.graphpilot.io'` | Base URL of the GraphPilot API. For tests against a local fake.                                                                                                               |
 | `exportDir`            | `string`             | `'./graphpilot'`              | Where `export` writes and where the drift check reads `gpilot.toml`. Relative to the working directory of the process (the CLI or Vendure).                                   |
@@ -306,8 +307,9 @@ export, or the first export that looks like a Vendure config.
 
 ## Purging
 
-Each rule collects its events for `bufferTimeMs` (default 2 s), then sends the merged keys to
-`POST https://api.graphpilot.io/purge`, at most 1000 keys per call. A soft purge marks entries
+Each rule collects its events until `bufferTimeMs` (default 2 s) have passed without a new one,
+or `maxBufferWaitMs` (default 10 s) after the first, whichever comes first. Then it sends the
+merged keys to `POST https://api.graphpilot.io/purge`, at most 1000 keys per call. A soft purge marks entries
 stale, so they are served once more while GraphPilot fetches a fresh copy (within the `swr`
 window); a hard purge removes them.
 
@@ -520,8 +522,8 @@ by its own rules. Server-side calls that go straight to Vendure can pass the ori
   is refreshed by the delayed re-purge after `searchRepurgeDelayMs`; if indexing takes longer,
   raise it. With `bufferUpdates: true` on the search plugin, the index changes only when you run
   pending updates; run `npx vendure-graphpilot purge --search` right after.
-- **Events buffered at shutdown are dropped.** Events collected in the last `bufferTimeMs` before
-  Vendure stops, and pending delayed search purges, are not sent.
+- **Events buffered at shutdown are dropped.** Events still buffered when Vendure stops (at most
+  `maxBufferWaitMs` worth), and pending delayed search purges, are not sent.
 - **Plugin mutations keep automatic invalidation**, see [The export report](#the-export-report).
 - **Needs a GraphPilot runtime with `@invalidate` support.** An older runtime accepts the export
   but ignores the directive; cart and checkout mutations then purge catalog entries.

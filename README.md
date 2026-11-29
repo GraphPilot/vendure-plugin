@@ -19,7 +19,8 @@ version.
   listens on Vendure's EventBus and sends purges to the GraphPilot API, soft by default.
 - **Runtime tags.** Shop API `search` and `collection` responses get a `Surrogate-Key` header
   with keys for what they depend on but do not contain (a collection, a facet value, the search
-  index), so an empty search result is refreshed too.
+  index). Every product update and every variant creation or update purges all cached searches
+  softly, so a search result, even an empty one, picks up an item that newly matches it.
 - **Removes Apollo's default `Cache-Control: no-store`** from Shop API query responses, which
   would otherwise stop GraphPilot from caching anything. Mutations and the Admin API keep it. A
   `Cache-Control` header a resolver or another plugin set before Apollo's is kept, so a
@@ -310,25 +311,25 @@ Each rule collects its events for `bufferTimeMs` (default 2 s), then sends the m
 stale, so they are served once more while GraphPilot fetches a fresh copy (within the `swr`
 window); a hard purge removes them.
 
-| Event                         | Keys                                                                                                                                                                                            | Mode                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `ProductEvent` updated        | `Product:id:<id>`, `SearchResult:productId:<id>`; plus `q:products` and `vc:search` when the update sets `enabled`                                                                              | soft                 |
-| `ProductEvent` deleted        | `Product:id:<id>`, `SearchResult:productId:<id>`                                                                                                                                                | hard                 |
-| `ProductEvent` created        | `q:products`, `vc:search`                                                                                                                                                                       | soft                 |
-| `ProductVariantEvent`         | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`; plus `q:products` and `vc:search` when an update sets `enabled` | soft, hard on delete |
-| `ProductChannelEvent`         | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`                                                                                                                                   | hard                 |
-| `ProductVariantChannelEvent`  | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`, `vc:search`                                                     | hard                 |
-| `StockMovementEvent`          | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `SearchResult:productId:<productId>` per stock movement                                                                         | soft                 |
-| `CollectionModificationEvent` | `Collection:id:<id>`, `vc:collection:<id>`, `vc:collection-slug:<slug>` for the slug in every language                                                                                          | soft                 |
-| `CollectionEvent`             | `Collection:id:<id>`; plus `q:collections` when created                                                                                                                                         | soft, hard on delete |
-| `FacetEvent`                  | `Facet:id:<id>`, plus `FacetValue:id:<id>` and `vc:facet-value:<id>` for each value loaded on the event; plus `q:facets` when created                                                           | soft, hard on delete |
-| `FacetValueEvent`             | `FacetValue:id:<id>`, `vc:facet-value:<id>`, `Facet:id:<facetId>`                                                                                                                               | soft, hard on delete |
-| `ProductOptionEvent`          | `ProductOption:id:<id>`                                                                                                                                                                         | soft, hard on delete |
-| `ProductOptionGroupEvent`     | `ProductOptionGroup:id:<id>`                                                                                                                                                                    | soft, hard on delete |
-| `AssetEvent`                  | `Asset:id:<id>`                                                                                                                                                                                 | soft                 |
-| `CountryEvent`                | the type key `Country`, `Country:id:<id>`                                                                                                                                                       | soft, hard on delete |
-| `TaxRateEvent`, `ZoneEvent`   | the type keys `Product`, `ProductVariant`, `SearchResponse`                                                                                                                                     | hard                 |
-| `ChannelEvent`                | the type keys `Product`, `ProductVariant`, `SearchResponse`, `Channel`                                                                                                                          | hard                 |
+| Event                         | Keys                                                                                                                                                                                         | Mode                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `ProductEvent` updated        | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`; plus `q:products` when the update sets `enabled`                                                                              | soft                 |
+| `ProductEvent` deleted        | `Product:id:<id>`, `SearchResult:productId:<id>`                                                                                                                                             | hard                 |
+| `ProductEvent` created        | `q:products`, `vc:search`                                                                                                                                                                    | soft                 |
+| `ProductVariantEvent`         | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`, `vc:search`; plus `q:products` when an update sets `enabled` | soft, hard on delete |
+| `ProductChannelEvent`         | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`                                                                                                                                | hard                 |
+| `ProductVariantChannelEvent`  | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`, `vc:search`                                                  | hard                 |
+| `StockMovementEvent`          | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `SearchResult:productId:<productId>` per stock movement                                                                      | soft                 |
+| `CollectionModificationEvent` | `Collection:id:<id>`, `vc:collection:<id>`, `vc:collection-slug:<slug>` for the slug in every language                                                                                       | soft                 |
+| `CollectionEvent`             | `Collection:id:<id>`; plus `q:collections` when created                                                                                                                                      | soft, hard on delete |
+| `FacetEvent`                  | `Facet:id:<id>`, plus `FacetValue:id:<id>` and `vc:facet-value:<id>` for each value loaded on the event; plus `q:facets` when created                                                        | soft, hard on delete |
+| `FacetValueEvent`             | `FacetValue:id:<id>`, `vc:facet-value:<id>`, `Facet:id:<facetId>`                                                                                                                            | soft, hard on delete |
+| `ProductOptionEvent`          | `ProductOption:id:<id>`                                                                                                                                                                      | soft, hard on delete |
+| `ProductOptionGroupEvent`     | `ProductOptionGroup:id:<id>`                                                                                                                                                                 | soft, hard on delete |
+| `AssetEvent`                  | `Asset:id:<id>`                                                                                                                                                                              | soft                 |
+| `CountryEvent`                | the type key `Country`, `Country:id:<id>`                                                                                                                                                    | soft, hard on delete |
+| `TaxRateEvent`, `ZoneEvent`   | the type keys `Product`, `ProductVariant`, `SearchResponse`                                                                                                                                  | hard                 |
+| `ChannelEvent`                | the type keys `Product`, `ProductVariant`, `SearchResponse`, `Channel`                                                                                                                       | hard                 |
 
 Details:
 
@@ -339,6 +340,10 @@ Details:
 - `q:products`, `q:collections` and `q:facets` are the keys of the `products`, `collections` and
   `facets` list queries, so a new item, or a product or variant switched on or off, shows up in
   cached lists.
+- `vc:search` is purged on every product update and on every variant creation and update, not
+  only when `enabled` changes: a search result is tagged only with the items it contains, so a
+  renamed product or a new variant that now matches a cached search (even an empty one) has no
+  key in it. A deleted variant does not purge `vc:search`; its own keys are purged hard.
 - A stock movement whose variant relation is not loaded is skipped.
 - `CollectionModificationEvent` fires after Vendure has updated the collection's contents, so its
   keys are purged once.

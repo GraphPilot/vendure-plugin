@@ -85,9 +85,14 @@ const setsEnabled = (input: unknown): boolean =>
       typeof i === 'object' && i !== null && (i as { enabled?: unknown }).enabled !== undefined,
   );
 
+/**
+ * Every cached search, soft. A search result is tagged only with the items it contains, so a
+ * renamed product or a new variant that now matches a cached search has no key in it.
+ */
+const allSearchKeys = (b: BatchBuilder) => b.add(true, [vcKey('search')], true);
+
 /** Product lists and every search can gain or lose an item. */
-const listKeys = (b: BatchBuilder) =>
-  b.add(true, ['q:products']).add(true, [vcKey('search')], true);
+const listKeys = (b: BatchBuilder) => allSearchKeys(b.add(true, ['q:products']));
 
 const facetValueKeys = (b: BatchBuilder, soft: boolean, id: ID) =>
   b.add(soft, [entityKey('FacetValue', 'id', id)]).add(soft, [vcKey('facet-value', id)], true);
@@ -115,6 +120,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
           listKeys(b);
         } else {
           productKeys(b, e.type !== 'deleted', e.product.id);
+          if (e.type === 'updated') allSearchKeys(b);
           if (e.type === 'updated' && setsEnabled(e.input)) listKeys(b);
         }
       }
@@ -127,6 +133,7 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
       const b = new BatchBuilder();
       for (const e of events) {
         for (const v of e.variants) variantKeys(b, e.type !== 'deleted', v);
+        if (e.type === 'created' || e.type === 'updated') allSearchKeys(b);
         if (e.type === 'updated' && setsEnabled(e.input)) listKeys(b);
       }
       return b.build();

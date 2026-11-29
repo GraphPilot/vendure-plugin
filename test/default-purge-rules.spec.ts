@@ -82,14 +82,16 @@ describe('PurgeRule', () => {
 });
 
 describe('default purge rules', () => {
-  it('ProductEvent updated: soft product and search keys', async () => {
+  it('ProductEvent updated: soft product, search keys and vc:search', async () => {
     const { union, batches } = await run(
       new ProductEvent(ctx, { id: 5 } as any, 'updated'),
       ProductEvent,
     );
-    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5']);
+    // A rename can make the product newly match a cached search that has no key for it.
+    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5', 'vc:search']);
     expect(union(false)).toEqual([]);
     expect(batches.find((b) => b.keys.includes('SearchResult:productId:5'))?.search).toBe(true);
+    expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
     expect(batches.find((b) => b.keys.includes('Product:id:5'))?.search).toBe(false);
   });
 
@@ -109,8 +111,8 @@ describe('default purge rules', () => {
     expect(batches.find((b) => b.keys.includes('q:products'))?.search).toBe(false);
   });
 
-  it('ProductVariantEvent: variant, product and search keys', async () => {
-    const { union } = await run(
+  it('ProductVariantEvent updated: variant, product, search keys and vc:search', async () => {
+    const { union, batches } = await run(
       new ProductVariantEvent(ctx, [{ id: 7, productId: 5 } as any], 'updated'),
       ProductVariantEvent,
     );
@@ -119,7 +121,19 @@ describe('default purge rules', () => {
       'ProductVariant:id:7',
       'SearchResult:productId:5',
       'SearchResult:productVariantId:7',
+      'vc:search',
     ]);
+    expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
+  });
+
+  it('ProductVariantEvent created: variant keys and vc:search, soft', async () => {
+    const { union, batches } = await run(
+      new ProductVariantEvent(ctx, [{ id: 8, productId: 5 } as any], 'created'),
+      ProductVariantEvent,
+    );
+    expect(union(true)).toContain('vc:search');
+    expect(union(false)).toEqual([]);
+    expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
   });
 
   it('ProductVariantEvent falls back to variant.product.id and skips a missing product', async () => {
@@ -132,7 +146,11 @@ describe('default purge rules', () => {
       new ProductVariantEvent(ctx, [{ id: 7 } as any], 'updated'),
       ProductVariantEvent,
     );
-    expect(b.union(true)).toEqual(['ProductVariant:id:7', 'SearchResult:productVariantId:7']);
+    expect(b.union(true)).toEqual([
+      'ProductVariant:id:7',
+      'SearchResult:productVariantId:7',
+      'vc:search',
+    ]);
   });
 
   it('ProductVariantEvent deleted is hard', async () => {
@@ -295,6 +313,7 @@ describe('grouped search results (groupByProduct)', () => {
     expect(union(true, true)).toEqual([
       'SearchResult:productId:5',
       'SearchResult:productVariantId:7',
+      'vc:search',
     ]);
     expect(batches.find((b) => b.keys.includes('SearchResult:productId:5'))?.search).toBe(true);
   });
@@ -349,12 +368,12 @@ describe('enabled changes', () => {
     expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
   });
 
-  it('ProductEvent updated without input.enabled does not', async () => {
+  it('ProductEvent updated without input.enabled purges vc:search but not q:products', async () => {
     const { union } = await run(
       new ProductEvent(ctx, { id: 5 } as any, 'updated', { id: 5, customFields: {} }),
       ProductEvent,
     );
-    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5']);
+    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5', 'vc:search']);
   });
 
   it('ProductVariantEvent updated with input.enabled also purges q:products and vc:search', async () => {
@@ -372,7 +391,7 @@ describe('enabled changes', () => {
       ProductVariantEvent,
     );
     expect(plain.union(true)).not.toContain('q:products');
-    expect(plain.union(true)).not.toContain('vc:search');
+    expect(plain.union(true, true)).toContain('vc:search');
   });
 });
 

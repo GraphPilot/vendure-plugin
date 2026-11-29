@@ -30,7 +30,8 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   after `searchRepurgeDelayMs` (default 30000). Rules are replaceable through `purgeRules`.
 - `Surrogate-Key` tags on Shop API `search` and `collection` responses for the collections,
   facet values and search index they depend on.
-- Apollo's default `Cache-Control: no-store` is removed from Shop API query responses.
+- Apollo's default `Cache-Control: no-store` is removed from Shop API query responses. A
+  `Cache-Control` header a resolver or another plugin set is kept.
 - Origin guard for GraphPilot request signatures on the Shop API: shadow mode by default,
   `requireSignature: true` refuses failures with `401`. Supports several signing keys for
   rotation, `bypassToken` (header `x-graphpilot-bypass-token`) and `maxBodySize`.

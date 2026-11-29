@@ -1,3 +1,8 @@
+import type { ApolloServerPlugin } from '@apollo/server';
+import { Query, Resolver } from '@nestjs/graphql';
+import { Ctx, PluginCommonModule, RequestContext, VendurePlugin } from '@vendure/core';
+import { Kind } from 'graphql';
+import gql from 'graphql-tag';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GraphPilotPlugin } from '../src';
 import { createFakeGraphPilotApi } from '../src/testing';
@@ -6,15 +11,63 @@ import { createEnv, initialData, productsCsvPath } from './setup';
 
 const QUERY = `{ search(input: { collectionSlug: "electronics", groupByProduct: true }) { totalItems } }`;
 
+/** A merchant resolver that forbids storing its response on the HTTP response. */
+@Resolver()
+class MerchantNoStoreResolver {
+  @Query()
+  merchantNoStore(@Ctx() ctx: RequestContext): boolean {
+    ctx.req?.res?.setHeader('Cache-Control', 'no-store');
+    return true;
+  }
+
+  @Query()
+  merchantApolloNoStore(): boolean {
+    return true;
+  }
+}
+
+@VendurePlugin({
+  imports: [PluginCommonModule],
+  compatibility: '^3.0.0',
+  shopApiExtensions: {
+    schema: gql`
+      extend type Query {
+        merchantNoStore: Boolean!
+        merchantApolloNoStore: Boolean!
+      }
+    `,
+    resolvers: [MerchantNoStoreResolver],
+  },
+})
+class MerchantNoStorePlugin {}
+
+/** A merchant Apollo plugin that sets `no-store` on Apollo's response headers. */
+const merchantApolloPlugin: ApolloServerPlugin = {
+  async requestDidStart() {
+    return {
+      async didResolveOperation(ctx) {
+        const selects = ctx.operation.selectionSet.selections.some(
+          (s) => s.kind === Kind.FIELD && s.name.value === 'merchantApolloNoStore',
+        );
+        if (selects) ctx.response.http.headers.set('cache-control', 'no-store');
+      },
+    };
+  },
+};
+
 describe('runtime dependency tags', () => {
   let fake: FakeGraphPilotApi;
   let env: ReturnType<typeof createEnv>;
 
   beforeAll(async () => {
     fake = await createFakeGraphPilotApi();
-    env = createEnv([
-      GraphPilotPlugin.init({ serviceId: 'svc-1', apiKey: 'test-key', apiBaseUrl: fake.url }),
-    ]);
+    env = createEnv(
+      [
+        GraphPilotPlugin.init({ serviceId: 'svc-1', apiKey: 'test-key', apiBaseUrl: fake.url }),
+        MerchantNoStorePlugin,
+      ],
+      { apolloServerPlugins: [merchantApolloPlugin] },
+    );
     await env.server.init({ initialData, productsCsvPath, customerCount: 1 });
     await env.adminClient.asSuperAdmin();
   }, 120_000);
@@ -36,6 +89,18 @@ describe('runtime dependency tags', () => {
     expect(res.headers.get('surrogate-key')).toBe('vc:search vc:collection-slug:electronics');
     // Apollo's default no-store would make GraphPilot cache nothing
     expect(res.headers.get('cache-control')).toBeNull();
+  });
+
+  it('keeps a no-store a merchant resolver set on a Shop API query', async () => {
+    const res = await post(env.shopClient, 'shop-api', `{ merchantNoStore }`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('keeps a no-store a merchant Apollo plugin set on a Shop API query', async () => {
+    const res = await post(env.shopClient, 'shop-api', `{ merchantApolloNoStore }`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('answers a search for a non-Latin slug with 200 and an encoded tag', async () => {

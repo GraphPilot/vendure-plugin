@@ -33,6 +33,11 @@ export function createTaggingPlugin(getShopApiPath: () => string): ApolloServerP
       return {
         async willSendResponse(ctx) {
           try {
+            // Apollo calls every willSendResponse in plugin order, each running synchronously
+            // up to its first await, and appends its cache control plugin last. So whatever
+            // Cache-Control is present now was set before Apollo's plugin ran: by a merchant
+            // resolver hook or another plugin, never by Apollo's default.
+            const presetCacheControl = ctx.response.http.headers.has('cache-control');
             // Apollo's cache control plugin sets its header in its own willSendResponse,
             // and Apollo runs all of them concurrently, so yield until it has run.
             await new Promise<void>((resolve) => setImmediate(resolve));
@@ -47,8 +52,12 @@ export function createTaggingPlugin(getShopApiPath: () => string): ApolloServerP
             );
             const headers = ctx.response.http.headers;
             // Apollo's default `no-store` would make GraphPilot cache nothing: an
-            // origin Cache-Control that constrains storage wins over the schema.
-            if (headers.get('cache-control')?.trim().toLowerCase() === 'no-store') {
+            // origin Cache-Control that constrains storage wins over the schema. Only
+            // Apollo's own default is removed; a `no-store` set before it is kept.
+            if (
+              !presetCacheControl &&
+              headers.get('cache-control')?.trim().toLowerCase() === 'no-store'
+            ) {
               headers.delete('cache-control');
             }
             if (keys.length === 0) return;

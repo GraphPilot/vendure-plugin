@@ -21,7 +21,9 @@ version.
   with keys for what they depend on but do not contain (a collection, a facet value, the search
   index), so an empty search result is refreshed too.
 - **Removes Apollo's default `Cache-Control: no-store`** from Shop API query responses, which
-  would otherwise stop GraphPilot from caching anything. Mutations and the Admin API keep it.
+  would otherwise stop GraphPilot from caching anything. Mutations and the Admin API keep it. A
+  `Cache-Control` header a resolver or another plugin set before Apollo's is kept, so a
+  deliberate `no-store` still stops the edge from storing that response.
 - **Origin guard.** Verifies GraphPilot's request signature (`gp-timestamp`, `gp-signature`) on
   the Shop API, first in a shadow mode that only logs, then enforcing.
 - **Drift check.** At startup, Vendure compares its Shop API with the last export and warns when

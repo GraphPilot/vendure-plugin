@@ -46,7 +46,7 @@ const merchantApolloPlugin: ApolloServerPlugin = {
   async requestDidStart() {
     return {
       async didResolveOperation(ctx) {
-        const selects = ctx.operation.selectionSet.selections.some(
+        const selects = ctx.operation?.selectionSet.selections.some(
           (s) => s.kind === Kind.FIELD && s.name.value === 'merchantApolloNoStore',
         );
         if (selects) ctx.response.http.headers.set('cache-control', 'no-store');

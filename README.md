@@ -1,7 +1,31 @@
-# @graphpilot/vendure-plugin
+<p align="center">
+  <a href="https://graphpilot.io">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GraphPilot/vendure-plugin/main/.github/assets/graphpilot-logo-dark.svg">
+      <img alt="GraphPilot" src="https://raw.githubusercontent.com/GraphPilot/vendure-plugin/main/.github/assets/graphpilot-logo-light.svg" width="460">
+    </picture>
+  </a>
+</p>
 
-A Vendure 3 plugin that puts a Vendure Shop API behind [GraphPilot](https://graphpilot.io), a
-GraphQL edge cache, with a configuration derived from your actual Vendure setup.
+<h1 align="center">GraphPilot for Vendure</h1>
+
+<p align="center">
+  Put a <a href="https://vendure.io">Vendure</a> 3 Shop API behind the GraphPilot GraphQL edge cache,<br>
+  with a configuration derived from your actual Vendure setup.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@graphpilot/vendure-plugin"><img alt="npm" src="https://img.shields.io/npm/v/@graphpilot/vendure-plugin?color=4488b5"></a>
+  <a href="https://github.com/GraphPilot/vendure-plugin/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/GraphPilot/vendure-plugin/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Vendure ^3.6" src="https://img.shields.io/badge/vendure-%5E3.6-36404e">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-36404e"></a>
+</p>
+
+<p align="center">
+  <a href="https://docs.graphpilot.io/connect/vendure">Docs</a> ·
+  <a href="https://graphpilot.io">GraphPilot</a> ·
+  <a href="https://github.com/GraphPilot/vendure-plugin/blob/main/CHANGELOG.md">Changelog</a>
+</p>
 
 **Status: pre-release.** The API and behavior can change without notice until the first stable
 version.

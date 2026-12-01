@@ -13,6 +13,7 @@ exports[`annotateSchema on the plain Vendure Shop API > matches the annotation a
   "Collection @cacheControl(maxAge: 3600, swr: 86400)",
   "Collection.breadcrumbs @cacheControl(inheritMaxAge: true)",
   "Collection.filters @cacheControl(inheritMaxAge: true)",
+  "Collection.parentId @surrogateKey(ignore: true)",
   "Collection.productVariants @cacheControl(inheritMaxAge: true)",
   "Collection.translations @cacheControl(inheritMaxAge: true)",
   "ConfigurableOperation.args @cacheControl(inheritMaxAge: true)",

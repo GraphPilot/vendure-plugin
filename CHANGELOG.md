@@ -32,6 +32,8 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   after `searchRepurgeDelayMs` (default 30000). Every product update and every variant creation
   or update soft-purges `vc:search`, so cached searches pick up items that newly match them.
   Rules are replaceable through `purgeRules`.
+- The export sets `@surrogateKey(ignore: true)` on `Collection.parentId`, which Vendure answers
+  with `null` for its root collection although the field is `ID!`.
 - `Surrogate-Key` tags on Shop API `search` and `collection` responses for the collections,
   facet values and search index they depend on.
 - Apollo's default `Cache-Control: no-store` is removed from Shop API query responses. A

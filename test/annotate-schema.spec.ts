@@ -200,6 +200,17 @@ describe('annotateSchema on the plain Vendure Shop API', () => {
     expect(keys).toEqual([{ of: 'productVariantId' }, { of: 'productId' }]);
   });
 
+  // Vendure declares `Collection.parentId: ID!` but answers null for the root collection, which
+  // the Shop API returns as `parent` of a top-level collection. GraphPilot injects every `ID`
+  // field it keys automatically, so without this the injected field fails as a GraphQL error and
+  // every response selecting `parent` is left uncached.
+  it('switches off the automatic key on Collection.parentId', () => {
+    const keys = directives(annotated, 'Collection.parentId')
+      .filter((d) => d.name.value === 'surrogateKey')
+      .map(argsOf);
+    expect(keys).toEqual([{ ignore: true }]);
+  });
+
   it('gives customer, order and session root fields maxAge 0 and leaves their types unannotated', () => {
     for (const field of [
       'activeOrder',

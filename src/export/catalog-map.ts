@@ -65,6 +65,18 @@ export const SURROGATE_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * Fields that get `@surrogateKey(ignore: true)`, which switches off the key GraphPilot derives
+ * from every `ID` field and the field it injects to read it.
+ *
+ * `Collection.parentId` is declared `ID!`, but Vendure (3.8.0) answers null for the root
+ * collection, and the Shop API returns that root collection as `parent` of every top-level
+ * collection. The injected field then fails as a GraphQL error, and a response with errors is
+ * never cached, which would leave navigation queries selecting `parent` uncached. The purge
+ * rules address collections by `id`, so the `parentId` key is not needed.
+ */
+export const SURROGATE_KEY_IGNORED_FIELDS: readonly string[] = ['Collection.parentId'];
+
+/**
  * Fields whose value depends on the price and tax strategies (see the price guard).
  * `taxRateApplied` depends on the tax zone; guarding it also keeps its `TaxRate` subtree uncached.
  */

@@ -29,6 +29,7 @@ import {
   PRIVATE_ROOT_FIELDS,
   PRIVATE_TYPES,
   SURROGATE_KEYS,
+  SURROGATE_KEY_IGNORED_FIELDS,
 } from './catalog-map';
 import { sortReport, type ExportReport, type UncachedReason } from './report';
 import type { VendureFacts } from './vendure-facts';
@@ -420,6 +421,7 @@ function printAnnotated(
       const hint = fieldHints.get(coordinate);
       if (hint) added.push(cacheControl(hint));
       if (invalidateOff.has(coordinate)) added.push(invalidateAutomaticOff());
+      if (SURROGATE_KEY_IGNORED_FIELDS.includes(coordinate)) added.push(surrogateKeyIgnore());
       return added.length > 0 ? { ...f, directives: [...(f.directives ?? []), ...added] } : f;
     });
 
@@ -479,6 +481,16 @@ function invalidateAutomaticOff(): ConstDirectiveNode {
       kind: Kind.ARGUMENT,
       name: { kind: Kind.NAME, value: 'automatic' },
       value: { kind: Kind.BOOLEAN, value: false },
+    },
+  ]);
+}
+
+function surrogateKeyIgnore(): ConstDirectiveNode {
+  return directive('surrogateKey', [
+    {
+      kind: Kind.ARGUMENT,
+      name: { kind: Kind.NAME, value: 'ignore' },
+      value: { kind: Kind.BOOLEAN, value: true },
     },
   ]);
 }

@@ -222,6 +222,11 @@ selects is cacheable, and for the shortest lifetime among them.
   `ProductVariant.priceWithTax`, `ProductVariant.taxRateApplied`, `SearchResult.price` and
   `SearchResult.priceWithTax` stay uncached unless `cache.allowCustomPricing` is `true`. A
   subclass of a default strategy counts as custom.
+- **`Collection.parentId` gets `@surrogateKey(ignore: true)`.** GraphPilot keys every `ID` field
+  and adds it to the query to read it. Vendure declares `Collection.parentId` as `ID!` but answers
+  `null` for its root collection, which the Shop API returns as `parent` of every top-level
+  collection, so the added field would fail and leave a navigation query that selects `parent`
+  uncached. Collections are purged by `id`, so nothing is lost.
 
 The plugin caches nothing per customer: there is no private caching.
 

@@ -27,9 +27,6 @@
   <a href="https://github.com/GraphPilot/vendure-plugin/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
-**Status: pre-release.** The API and behavior can change without notice until the first stable
-version.
-
 ## What it does
 
 - **Export.** `npx vendure-graphpilot export` loads your Vendure config (no database needed),
@@ -70,34 +67,37 @@ version.
 
 ## Setup
 
-1. Create a GraphPilot account and log in with the CLI:
+1. **Log in to GraphPilot** with the [`gpilot` CLI](https://docs.graphpilot.io/cli) and create an
+   organization:
 
    ```bash
    gpilot auth login
-   ```
-
-2. Create an organization:
-
-   ```bash
    gpilot organization create --name "Your Shop" --confirm-business --accept-terms
    ```
 
-3. Create a service for the Shop API. The URL is your Vendure server's scheme and host, without a
-   path:
+2. **Create a service** for your Vendure server. The URL is its scheme and host, without a path:
 
    ```bash
    gpilot service create --name shop-api --url https://vendure.example.com --no-deploy
    ```
 
-   The command prints the **signing key** once. Store it as `GRAPHPILOT_SIGNING_KEY`. Note the
-   **URL** (the service hostname, `https://<subdomain>.<label>.graphpilot.cloud`) and store only
-   its `<subdomain>`, not the whole hostname, as `GRAPHPILOT_SERVICE_ID` (the service ID from the
-   portal works too).
+   The command prints two things you need below:
+   - the **signing key** (shown only once),
+   - the **service hostname**, for example `https://shop-api.k7m2qp.graphpilot.cloud`. Its first
+     part, `shop-api`, is the service's **slug**.
 
-4. In the portal, under **Settings → API keys**, create an API key with only the `cache:purge`
-   permission. Store it as `GRAPHPILOT_API_KEY`.
+3. **Create an API key** in the [GraphPilot portal](https://cockpit.graphpilot.io) under
+   **Settings → API keys**, with only the `cache:purge` permission.
 
-5. Install the plugin and add it to `vendure-config.ts`:
+4. **Set three environment variables** for Vendure (server and worker):
+
+   ```bash
+   GRAPHPILOT_SERVICE_ID=shop-api        # the slug from step 2
+   GRAPHPILOT_API_KEY=...                # the API key from step 3
+   GRAPHPILOT_SIGNING_KEY=...            # the signing key from step 2
+   ```
+
+5. **Install the plugin** and add it to `vendure-config.ts`:
 
    ```bash
    npm install @graphpilot/vendure-plugin
@@ -123,45 +123,48 @@ version.
    };
    ```
 
-   Set `cache.channels`, `cache.languages` and `cache.currencies` to the values your storefront
-   uses (see [Channels, languages and currencies](#channels-languages-and-currencies)).
+   Set `channels`, `languages` and `currencies` to what your storefront uses (see
+   [Channels, languages and currencies](#channels-languages-and-currencies)).
 
-6. Export and deploy:
+6. **Export the configuration and deploy it** to GraphPilot:
 
    ```bash
    npx vendure-graphpilot export
    cd graphpilot && gpilot deploy
    ```
 
-   Read the export report (see [The export report](#the-export-report)). Run both steps again in
-   CI after every Vendure deploy that changes the schema, the plugin options or the plugin version.
-   A CI job has no selected service, so name it, and log in with an API key in `GPILOT_TOKEN`
-   that has `service:edit` and `deployment:edit` (not the purge key):
+   The first deployment brings the service hostname online; it can take a few minutes until every
+   location serves it. Read the export report it prints (see
+   [The export report](#the-export-report)).
 
-   ```bash
-   npx vendure-graphpilot export
-   cd graphpilot && gpilot deploy --service <subdomain>
-   ```
+7. **Point your storefront** at the service hostname plus the Shop API path:
+   `https://shop-api.k7m2qp.graphpilot.cloud/shop-api`.
 
-7. Point the storefront at the service hostname plus the Shop API path, for example
-   `https://<subdomain>.<label>.graphpilot.cloud/shop-api`. The Vendure dashboard and the Admin API
-   stay on Vendure directly: open the dashboard on Vendure's own host, because through the
-   service hostname its Admin API requests are refused with `NOT_A_GRAPHQL_PATH`. The storefront
-   must send `Authorization` only when it holds a session token; a request with `Bearer null`
-   gets a session cookie, and a response that sets a cookie is never cached.
-
-8. Verify:
-   - `npx vendure-graphpilot verify` sends one test purge (`vc:graphpilot-verify`), which shows up
-     on the **Purges** page of the GraphPilot portal.
-   - Send the same catalog query twice through the service hostname: the second response carries
+8. **Check that it works:**
+   - `npx vendure-graphpilot verify` sends a test purge; it shows up on the **Purges** page of
+     the portal.
+   - Send the same catalog query twice through the service hostname: the second answer carries
      `gp-cache: HIT`.
-   - Edit a product in the dashboard: its purge appears on the **Purges** page.
-   - Watch the Vendure log for origin guard warnings for a while. When none show up for real
-     traffic, set `requireSignature: true` and deploy Vendure. From then on, every caller that
-     reaches the Shop API without going through GraphPilot is refused with `401` unless it sends
-     the `bypassToken` in the `x-graphpilot-bypass-token` header: storefront code generation,
-     server-side rendering or other server-side calls straight to Vendure, and health checks
-     that query the Shop API. Set `bypassToken` and give it to those callers first.
+   - Edit a product in the Vendure dashboard and reload it in the storefront: the change is there.
+
+9. **Only accept traffic from GraphPilot.** Watch the Vendure log for origin guard warnings for a
+   while. When real traffic causes none, set `requireSignature: true` and deploy Vendure. From then
+   on, direct calls to the Shop API are refused with `401`; give anything that has to call Vendure
+   directly (code generation, server-side rendering, health checks) the `bypassToken` first (see
+   [Origin guard](#origin-guard)).
+
+### Good to know
+
+- **Open the Vendure dashboard on Vendure's own host**, not on the service hostname. GraphPilot
+  only serves the Shop API, so the dashboard's Admin API calls through it are refused with
+  `NOT_A_GRAPHQL_PATH`.
+- **Send `Authorization` only with a session token.** A storefront that sends
+  `Authorization: Bearer null` gets a new session cookie from Vendure on every response, and a
+  response that sets a cookie is never cached.
+- **Export and deploy again** after every Vendure release that changes the schema, the plugin
+  options or the plugin version; the [drift check](#drift-check) warns when you forgot. In CI,
+  log in with an API key in `GPILOT_TOKEN` that has `service:edit` and `deployment:edit` (not the
+  purge key) and name the service: `cd graphpilot && gpilot deploy --service shop-api`.
 
 ## Options
 
@@ -170,7 +173,7 @@ plugin does not read environment variables itself.
 
 | Option                 | Type                 | Default                       | Description                                                                                                                                                                   |
 | ---------------------- | -------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serviceId`            | `string`             | none                          | GraphPilot service ID (or subdomain) purges go to. Without it, purges are logged, not sent.                                                                                   |
+| `serviceId`            | `string`             | none                          | The service's slug, the first part of its hostname (`shop-api` in `shop-api.k7m2qp.graphpilot.cloud`). Without it, purges are logged, not sent.                               |
 | `apiKey`               | `string`             | none                          | GraphPilot API key with `cache:purge`. Without it, purges are logged, not sent.                                                                                               |
 | `signingKey`           | `string \| string[]` | none                          | The service's signing key. Several keys are all accepted, for a key rotation. Without one, the origin guard is off.                                                           |
 | `requireSignature`     | `boolean`            | `false`                       | `false`: requests failing the signature check are logged and let through (shadow mode). `true`: they are refused with `401`. `true` without a `signingKey` throws at startup. |

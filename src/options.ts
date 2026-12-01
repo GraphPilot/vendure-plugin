@@ -31,6 +31,10 @@ export interface CacheOptions {
 }
 
 export interface GraphPilotPluginOptions {
+  /**
+   * The GraphPilot service's slug: the first part of its hostname, `shop-api` in
+   * `https://shop-api.k7m2qp.graphpilot.cloud`. Without it, purges are logged, not sent.
+   */
   serviceId?: string;
   apiKey?: string;
   signingKey?: string | string[];

@@ -1,7 +1,7 @@
 {
   "name": "@graphpilot/vendure-plugin",
   "version": "0.0.0",
-  "description": "Vendure plugin that connects a Shop API to GraphPilot, a GraphQL edge cache (pre-release)",
+  "description": "Vendure plugin that connects a Shop API to GraphPilot, a GraphQL edge cache",
   "license": "MIT",
   "repository": {
     "type": "git",

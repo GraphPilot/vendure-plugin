@@ -68,8 +68,9 @@ version.
    ```
 
    The command prints the **signing key** once. Store it as `GRAPHPILOT_SIGNING_KEY`. Note the
-   **URL** (the service hostname, `https://<subdomain>.<label>.graphpilot.cloud`) and store the
-   service ID from the portal, or the service's subdomain, as `GRAPHPILOT_SERVICE_ID`.
+   **URL** (the service hostname, `https://<subdomain>.<label>.graphpilot.cloud`) and store only
+   its `<subdomain>`, not the whole hostname, as `GRAPHPILOT_SERVICE_ID` (the service ID from the
+   portal works too).
 
 4. In the portal, under **Settings → API keys**, create an API key with only the `cache:purge`
    permission. Store it as `GRAPHPILOT_API_KEY`.
@@ -122,7 +123,10 @@ version.
 
 7. Point the storefront at the service hostname plus the Shop API path, for example
    `https://<subdomain>.<label>.graphpilot.cloud/shop-api`. The Vendure dashboard and the Admin API
-   stay on Vendure directly.
+   stay on Vendure directly: open the dashboard on Vendure's own host, because through the
+   service hostname its Admin API requests are refused with `NOT_A_GRAPHQL_PATH`. The storefront
+   must send `Authorization` only when it holds a session token; a request with `Bearer null`
+   gets a session cookie, and a response that sets a cookie is never cached.
 
 8. Verify:
    - `npx vendure-graphpilot verify` sends one test purge (`vc:graphpilot-verify`), which shows up

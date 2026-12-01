@@ -82,13 +82,19 @@ describe('PurgeRule', () => {
 });
 
 describe('default purge rules', () => {
-  it('ProductEvent updated: soft product, search keys and vc:search', async () => {
+  it('ProductEvent updated: soft product, search keys, q:products and vc:search', async () => {
     const { union, batches } = await run(
       new ProductEvent(ctx, { id: 5 } as any, 'updated'),
       ProductEvent,
     );
-    // A rename can make the product newly match a cached search that has no key for it.
-    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5', 'vc:search']);
+    // A rename can make the product newly match a cached search or product list that has no key
+    // for it.
+    expect(union(true)).toEqual([
+      'Product:id:5',
+      'SearchResult:productId:5',
+      'q:products',
+      'vc:search',
+    ]);
     expect(union(false)).toEqual([]);
     expect(batches.find((b) => b.keys.includes('SearchResult:productId:5'))?.search).toBe(true);
     expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
@@ -162,13 +168,15 @@ describe('default purge rules', () => {
     expect(union(false)).toHaveLength(4);
   });
 
-  it('ProductChannelEvent: product keys and vc:search, hard', async () => {
+  // A product newly assigned to a channel is not in that channel's cached product lists yet, so
+  // its own keys cannot reach them (Codex review, 2026-12-01).
+  it('ProductChannelEvent: product keys and vc:search hard, q:products soft', async () => {
     const { union } = await run(
       new ProductChannelEvent(ctx, { id: 5 } as any, 2, 'assigned'),
       ProductChannelEvent,
     );
     expect(union(false)).toEqual(['Product:id:5', 'SearchResult:productId:5', 'vc:search']);
-    expect(union(true)).toEqual([]);
+    expect(union(true)).toEqual(['q:products']);
   });
 
   it('ProductVariantChannelEvent: variant keys and vc:search, hard', async () => {
@@ -368,12 +376,19 @@ describe('enabled changes', () => {
     expect(batches.find((b) => b.keys.includes('vc:search'))?.search).toBe(true);
   });
 
-  it('ProductEvent updated without input.enabled purges vc:search but not q:products', async () => {
+  // A rename can make a product match a cached `products(options: { filter })` list it is not
+  // in yet, and any update can change a list's order (Codex review, 2026-12-01).
+  it('ProductEvent updated without input.enabled also purges q:products and vc:search', async () => {
     const { union } = await run(
-      new ProductEvent(ctx, { id: 5 } as any, 'updated', { id: 5, customFields: {} }),
+      new ProductEvent(ctx, { id: 5 } as any, 'updated', { id: 5, name: 'Laptop Pro' } as any),
       ProductEvent,
     );
-    expect(union(true)).toEqual(['Product:id:5', 'SearchResult:productId:5', 'vc:search']);
+    expect(union(true)).toEqual([
+      'Product:id:5',
+      'SearchResult:productId:5',
+      'q:products',
+      'vc:search',
+    ]);
   });
 
   it('ProductVariantEvent updated with input.enabled also purges q:products and vc:search', async () => {

@@ -30,20 +30,53 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 afterEach(() => vi.restoreAllMocks());
 
 describe('PurgeService', () => {
-  it('schedules no re-purge when shutdown happens while a purge is in flight', async () => {
+  // Shutdown drains instead of dropping (Codex review, 2026-12-01): a deployment or a worker
+  // restart inside the buffering window must not lose the purges of a committed change.
+  it('on shutdown, sends buffered events and the search re-purge right away', async () => {
+    const calls: string[][] = [];
+    const { service, subject } = setup(async (b) => void calls.push(b.keys));
+    subject.next(new FakeEvent());
+    await service.onApplicationShutdown();
+    // The buffered event and its search re-purge, without waiting bufferTimeMs or the delay.
+    expect(calls).toEqual([['k1'], ['k1']]);
+    await wait(120);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('on shutdown, awaits a purge in flight and sends its search re-purge, then nothing more', async () => {
     let release!: () => void;
     const calls: string[][] = [];
     const { service, subject } = setup(async (b) => {
       calls.push(b.keys);
-      await new Promise<void>((r) => (release = r));
+      if (calls.length === 1) await new Promise<void>((r) => (release = r));
     });
     subject.next(new FakeEvent());
     await wait(30);
     expect(calls).toHaveLength(1);
-    service.onApplicationShutdown();
+    const shutdown = service.onApplicationShutdown();
     release();
+    await shutdown;
+    expect(calls).toHaveLength(2);
     await wait(120);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('on shutdown, gives up on a hanging purge after the drain timeout', async () => {
+    const { service, subject } = setup(() => new Promise<void>(() => undefined));
+    (service as any).shutdownDrainMs = 50;
+    subject.next(new FakeEvent());
+    const started = Date.now();
+    await service.onApplicationShutdown();
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('ignores events that arrive after shutdown', async () => {
+    const calls: string[][] = [];
+    const { service, subject } = setup(async (b) => void calls.push(b.keys));
+    await service.onApplicationShutdown();
+    subject.next(new FakeEvent());
+    await wait(120);
+    expect(calls).toEqual([]);
   });
 
   it('logs a rejecting client and flushForTests still resolves', async () => {

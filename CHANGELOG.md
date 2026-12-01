@@ -31,7 +31,11 @@ First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
   `429` and `5xx` (honoring `Retry-After`). Search-related keys get a second soft purge
   after `searchRepurgeDelayMs` (default 30000). Every product update and every variant creation
   or update soft-purges `vc:search`, so cached searches pick up items that newly match them.
-  Rules are replaceable through `purgeRules`.
+  Every product update and every product channel assignment also soft-purges `q:products`, since
+  a product list that a rename, a reorder or a new channel affects does not carry the product's
+  key. Rules are replaceable through `purgeRules`.
+- At shutdown, buffered events and pending search re-purges are sent right away, waiting up to
+  5 seconds, instead of being dropped.
 - The export sets `@surrogateKey(ignore: true)` on `Collection.parentId`, which Vendure answers
   with `null` for its root collection although the field is `ID!`.
 - `Surrogate-Key` tags on Shop API `search` and `collection` responses for the collections,

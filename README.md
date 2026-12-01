@@ -20,7 +20,8 @@ version.
 - **Runtime tags.** Shop API `search` and `collection` responses get a `Surrogate-Key` header
   with keys for what they depend on but do not contain (a collection, a facet value, the search
   index). Every product update and every variant creation or update purges all cached searches
-  softly, so a search result, even an empty one, picks up an item that newly matches it.
+  softly, so a search result, even an empty one, picks up an item that newly matches it; product
+  updates and channel assignments purge the cached product lists the same way.
 - **Removes Apollo's default `Cache-Control: no-store`** from Shop API query responses, which
   would otherwise stop GraphPilot from caching anything. Mutations and the Admin API keep it. A
   `Cache-Control` header a resolver or another plugin set before Apollo's is kept, so a
@@ -327,11 +328,11 @@ window); a hard purge removes them.
 
 | Event                         | Keys                                                                                                                                                                                         | Mode                 |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `ProductEvent` updated        | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`; plus `q:products` when the update sets `enabled`                                                                              | soft                 |
+| `ProductEvent` updated        | `Product:id:<id>`, `SearchResult:productId:<id>`, `q:products`, `vc:search`                                                                                                                  | soft                 |
 | `ProductEvent` deleted        | `Product:id:<id>`, `SearchResult:productId:<id>`                                                                                                                                             | hard                 |
 | `ProductEvent` created        | `q:products`, `vc:search`                                                                                                                                                                    | soft                 |
 | `ProductVariantEvent`         | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`, `vc:search`; plus `q:products` when an update sets `enabled` | soft, hard on delete |
-| `ProductChannelEvent`         | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`                                                                                                                                | hard                 |
+| `ProductChannelEvent`         | `Product:id:<id>`, `SearchResult:productId:<id>`, `vc:search`; plus `q:products`, soft                                                                                                       | hard                 |
 | `ProductVariantChannelEvent`  | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `Product:id:<productId>`, `SearchResult:productId:<productId>`, `vc:search`                                                  | hard                 |
 | `StockMovementEvent`          | `ProductVariant:id:<id>`, `SearchResult:productVariantId:<id>`, `SearchResult:productId:<productId>` per stock movement                                                                      | soft                 |
 | `CollectionModificationEvent` | `Collection:id:<id>`, `vc:collection:<id>`, `vc:collection-slug:<slug>` for the slug in every language                                                                                       | soft                 |
@@ -534,8 +535,9 @@ by its own rules. Server-side calls that go straight to Vendure can pass the ori
   is refreshed by the delayed re-purge after `searchRepurgeDelayMs`; if indexing takes longer,
   raise it. With `bufferUpdates: true` on the search plugin, the index changes only when you run
   pending updates; run `npx vendure-graphpilot purge --search` right after.
-- **Events buffered at shutdown are dropped.** Events still buffered when Vendure stops (at most
-  `maxBufferWaitMs` worth), and pending delayed search purges, are not sent.
+- **Shutdown waits at most 5 seconds for purges.** When Vendure stops, the plugin stops taking
+  events, sends what is still buffered and the pending search re-purges right away, and waits up
+  to 5 seconds for them. Purges still open after that are dropped and logged.
 - **Plugin mutations keep automatic invalidation**, see [The export report](#the-export-report).
 - **Needs GraphPilot runtime 1.11.0 or later** for `@invalidate`. An older runtime accepts the export
   but ignores the directive; cart and checkout mutations then purge catalog entries.

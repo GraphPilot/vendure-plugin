@@ -120,8 +120,10 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
           listKeys(b);
         } else {
           productKeys(b, e.type !== 'deleted', e.product.id);
-          if (e.type === 'updated') allSearchKeys(b);
-          if (e.type === 'updated' && setsEnabled(e.input)) listKeys(b);
+          // Any update can move the product into a filtered `products` list it is not in yet
+          // (a rename matching a cached name filter) or reorder a list, and such a list does not
+          // carry the product's key, so every list is soft-purged.
+          if (e.type === 'updated') listKeys(b);
         }
       }
       return b.build();
@@ -144,7 +146,12 @@ export const defaultPurgeRules: PurgeRule<any>[] = [
     handler: (events) => {
       const b = new BatchBuilder();
       for (const e of events) productKeys(b, false, e.product.id);
-      return b.add(false, [vcKey('search')], true).build();
+      // The channel's cached product lists do not carry the key of a product newly assigned to
+      // it, so they are soft-purged too.
+      return b
+        .add(false, [vcKey('search')], true)
+        .add(true, ['q:products'])
+        .build();
     },
   }),
   new PurgeRule({

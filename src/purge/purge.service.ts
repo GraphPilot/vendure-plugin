@@ -22,6 +22,9 @@ interface PendingRepurge {
 }
 
 /** Subscribes the purge rules to the EventBus, buffers events and sends the merged purges. */
+/** Upper bound for sending buffered purges at shutdown, so a hanging API cannot block it. */
+const SHUTDOWN_DRAIN_MS = 5000;
+
 @Injectable()
 export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly client: PurgeClient;
@@ -30,6 +33,9 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
   private readonly inflight = new Set<Promise<void>>();
   private readonly repurges = new Set<PendingRepurge>();
   private closed = false;
+  private draining = false;
+  /** How long shutdown waits for the last purges (overridable in tests). */
+  private shutdownDrainMs = SHUTDOWN_DRAIN_MS;
 
   constructor(
     @Inject(GRAPHPILOT_OPTIONS) private readonly options: ResolvedOptions,
@@ -66,16 +72,41 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
     }
   }
 
-  onApplicationShutdown(): void {
-    this.closed = true;
+  /**
+   * Stops taking events, then sends what is still buffered and the pending search re-purges
+   * right away, so a restart inside the buffering window does not lose the purges of a committed
+   * change. Waits at most `shutdownDrainMs` for them; whatever is still open then is dropped.
+   */
+  async onApplicationShutdown(): Promise<void> {
+    if (this.closed || this.draining) return;
+    this.draining = true;
     this.subscriptions.forEach((s) => s.unsubscribe());
     this.subscriptions.length = 0;
-    for (const state of this.states) {
-      if (state.timer) clearTimeout(state.timer);
-      state.timer = undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.drain(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            Logger.warn(
+              `GraphPilot purges still open after ${this.shutdownDrainMs} ms at shutdown were dropped.`,
+              LOGGER_CTX,
+            );
+            resolve();
+          }, this.shutdownDrainMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.closed = true;
+      for (const state of this.states) {
+        if (state.timer) clearTimeout(state.timer);
+        state.timer = undefined;
+      }
+      for (const r of this.repurges) clearTimeout(r.timer);
+      this.repurges.clear();
     }
-    for (const r of this.repurges) clearTimeout(r.timer);
-    this.repurges.clear();
   }
 
   /**
@@ -83,6 +114,10 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
    * every purge has settled. Meant for e2e tests.
    */
   async flushForTests(): Promise<void> {
+    await this.drain();
+  }
+
+  private async drain(): Promise<void> {
     // Events may still be on their way from the EventBus (it waits for transactions).
     await new Promise((r) => setTimeout(r, 0));
     for (let round = 0; round < 10; round++) {

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { Logger } from '@vendure/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveOptions } from '../src/options';
@@ -37,6 +38,31 @@ describe('PurgeClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     await client.purge({ keys: ['b'], soft: true });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('abort() clears the timer of a pending Retry-After wait', async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response('{}', { status: 503, headers: { 'retry-after': '60' } }),
+    );
+    // The default sleep: a real 60 s timer that must not outlive abort().
+    const client = new PurgeClient(opts(), fetchImpl as any);
+    const cleared = vi.spyOn(globalThis, 'clearTimeout');
+    const pending = client.purge({ keys: ['a'], soft: true });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    const before = cleared.mock.calls.length;
+    client.abort();
+    await pending;
+    expect(cleared.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('leaves no abort listener behind after retries that end normally', async () => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () => (++n < 3 ? status(503) : ok()));
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    await client.purge({ keys: ['a'], soft: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(getEventListeners((client as any).aborter.signal, 'abort')).toHaveLength(0);
   });
 
   it('abort() cancels a request in flight', async () => {

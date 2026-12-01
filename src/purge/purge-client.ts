@@ -8,7 +8,19 @@ const RETRY_DELAYS_MS = [1000, 4000, 16000];
 const MAX_RETRY_AFTER_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 5000;
 
-type Sleep = (ms: number) => Promise<void>;
+type Sleep = (ms: number, signal: AbortSignal) => Promise<void>;
+
+/** A timer that `signal` ends early, clearing the timer and its listener either way. */
+const cancellableSleep: Sleep = (ms, signal) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
 type Outcome = { ok: true } | { ok: false; message: string };
 type RequestOutcome =
   { ok: true } | { ok: false; status?: number; message: string; retryAfterMs?: number };
@@ -51,7 +63,7 @@ export class PurgeClient {
   constructor(
     private readonly opts: ResolvedOptions,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
-    private readonly sleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private readonly sleep: Sleep = cancellableSleep,
   ) {
     this.url = `${opts.apiBaseUrl.replace(/\/+$/, '')}/purge`;
   }
@@ -72,15 +84,25 @@ export class PurgeClient {
     return this.aborter.signal.aborted;
   }
 
-  /** `sleep`, ended early by `abort()`. */
+  /**
+   * `sleep`, ended early by `abort()`. The race also covers an injected sleep that ignores the
+   * signal; its listener is removed however the wait ends, so retries leave none behind.
+   */
   private async wait(ms: number): Promise<void> {
     if (this.aborted) return;
-    await Promise.race([
-      this.sleep(ms),
-      new Promise<void>((resolve) =>
-        this.aborter.signal.addEventListener('abort', () => resolve(), { once: true }),
-      ),
-    ]);
+    const signal = this.aborter.signal;
+    let onAbort: () => void = () => undefined;
+    try {
+      await Promise.race([
+        this.sleep(ms, signal),
+        new Promise<void>((resolve) => {
+          onAbort = resolve;
+          signal.addEventListener('abort', onAbort, { once: true });
+        }),
+      ]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 
   async purge(batch: { keys: string[]; soft: boolean }): Promise<void> {

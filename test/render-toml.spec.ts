@@ -146,7 +146,7 @@ describe('renderToml', () => {
     expect(header.join('\n')).toContain('@graphpilot/vendure-plugin 1.2.3');
     expect(header.join('\n')).toContain('Vendure 3.8.2');
     expect(header.join('\n')).toContain(
-      '# Needs a GraphPilot runtime that supports @invalidate. An older runtime accepts this\n' +
+      '# Needs GraphPilot runtime 1.11.0 or later (@invalidate). An older runtime accepts this\n' +
         '# export but ignores the directive; cart and checkout mutations then purge catalog entries.',
     );
     expect(header).toContain(`# schema-hash: ${'a'.repeat(64)}`);

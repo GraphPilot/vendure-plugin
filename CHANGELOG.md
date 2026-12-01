@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-01)
 
 First version of `@graphpilot/vendure-plugin` for Vendure `^3.6.0`.
 

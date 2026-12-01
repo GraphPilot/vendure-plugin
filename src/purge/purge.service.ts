@@ -92,6 +92,8 @@ export class PurgeService implements OnApplicationBootstrap, OnApplicationShutdo
               `GraphPilot purges still open after ${this.shutdownDrainMs} ms at shutdown were dropped.`,
               LOGGER_CTX,
             );
+            // Stop the client too, or its requests and retry waits would outlive shutdown.
+            this.client.abort();
             resolve();
           }, this.shutdownDrainMs);
           timer.unref?.();

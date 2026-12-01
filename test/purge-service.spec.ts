@@ -20,9 +20,10 @@ function setup(purge: (b: { keys: string[]; soft: boolean }) => Promise<void>) {
   });
   const eventBus = { ofType: () => subject } as any;
   const service = new PurgeService(options, eventBus, {} as any);
-  (service as any).client = { purge, healthy: true };
+  const abort = vi.fn();
+  (service as any).client = { purge, healthy: true, abort };
   service.onApplicationBootstrap();
-  return { service, subject };
+  return { service, subject, abort };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -62,12 +63,14 @@ describe('PurgeService', () => {
   });
 
   it('on shutdown, gives up on a hanging purge after the drain timeout', async () => {
-    const { service, subject } = setup(() => new Promise<void>(() => undefined));
+    const { service, subject, abort } = setup(() => new Promise<void>(() => undefined));
     (service as any).shutdownDrainMs = 50;
     subject.next(new FakeEvent());
     const started = Date.now();
     await service.onApplicationShutdown();
     expect(Date.now() - started).toBeLessThan(1000);
+    // The client is cancelled too, so its requests and retry waits do not outlive shutdown.
+    expect(abort).toHaveBeenCalledTimes(1);
   });
 
   it('ignores events that arrive after shutdown', async () => {

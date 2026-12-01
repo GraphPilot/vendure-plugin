@@ -24,6 +24,39 @@ describe('PurgeClient', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  // At shutdown the drain deadline aborts the client, so retries and Retry-After waits cannot
+  // outlive it (Codex review, 2026-12-01).
+  it('abort() ends a pending retry wait at once and makes later purges send nothing', async () => {
+    const fetchImpl = vi.fn(async () => status(503));
+    const neverWakes = vi.fn(() => new Promise<void>(() => undefined));
+    const client = new PurgeClient(opts(), fetchImpl as any, neverWakes);
+    const pending = client.purge({ keys: ['a'], soft: true });
+    await vi.waitFor(() => expect(neverWakes).toHaveBeenCalled());
+    client.abort();
+    await pending;
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await client.purge({ keys: ['b'], soft: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('abort() cancels a request in flight', async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal ?? undefined;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const client = new PurgeClient(opts(), fetchImpl as any, sleep);
+    const pending = client.purge({ keys: ['a'], soft: true });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    client.abort();
+    await pending;
+    expect(signal?.aborted).toBe(true);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it('splits 2500 unique keys into 3 calls and dedups before counting', async () => {
     const fetchImpl = vi.fn(async () => ok());
     const client = new PurgeClient(opts(), fetchImpl as any, sleep);

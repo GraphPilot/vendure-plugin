@@ -45,6 +45,8 @@ export type OnceOutcome = { ok: true } | { ok: false; status?: number; message: 
 export class PurgeClient {
   private _healthy = true;
   private readonly url: string;
+  /** Aborted at shutdown: cancels requests in flight and retry waits, and stops new requests. */
+  private readonly aborter = new AbortController();
 
   constructor(
     private readonly opts: ResolvedOptions,
@@ -58,10 +60,33 @@ export class PurgeClient {
     return this._healthy;
   }
 
+  /**
+   * Cancels every request in flight and every retry wait, and makes later purges send nothing.
+   * Called when the shutdown drain runs out of time, so the client cannot keep the process alive.
+   */
+  abort(): void {
+    this.aborter.abort();
+  }
+
+  private get aborted(): boolean {
+    return this.aborter.signal.aborted;
+  }
+
+  /** `sleep`, ended early by `abort()`. */
+  private async wait(ms: number): Promise<void> {
+    if (this.aborted) return;
+    await Promise.race([
+      this.sleep(ms),
+      new Promise<void>((resolve) =>
+        this.aborter.signal.addEventListener('abort', () => resolve(), { once: true }),
+      ),
+    ]);
+  }
+
   async purge(batch: { keys: string[]; soft: boolean }): Promise<void> {
     try {
       const keys = this.prepareKeys(batch.keys);
-      if (keys.length === 0) return;
+      if (keys.length === 0 || this.aborted) return;
 
       if (this.opts.purgeMode === 'log-only') {
         Logger.info(
@@ -75,6 +100,13 @@ export class PurgeClient {
       for (let i = 0; i < keys.length; i += MAX_KEYS_PER_PURGE) {
         const chunk = keys.slice(i, i + MAX_KEYS_PER_PURGE);
         const outcome = await this.sendWithRetry(chunk, batch.soft);
+        if (this.aborted) {
+          Logger.warn(
+            `GraphPilot purge of ${keys.length - i} key(s) cancelled at shutdown.`,
+            LOGGER_CTX,
+          );
+          return;
+        }
         if (!outcome.ok) {
           allOk = false;
           Logger.error(outcome.message, LOGGER_CTX);
@@ -122,7 +154,7 @@ export class PurgeClient {
           'content-type': 'application/json',
         },
         body: JSON.stringify({ serviceId: this.opts.serviceId, keys, soft }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), this.aborter.signal]),
       });
       if (res.ok) return { ok: true };
       const body = await res.json().catch(() => undefined);
@@ -141,7 +173,8 @@ export class PurgeClient {
     let last = '';
     let retryAfterMs: number | undefined;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      if (attempt > 0) await this.sleep(retryAfterMs ?? RETRY_DELAYS_MS[attempt - 1]);
+      if (attempt > 0) await this.wait(retryAfterMs ?? RETRY_DELAYS_MS[attempt - 1]);
+      if (this.aborted) return { ok: false, message: 'GraphPilot purge cancelled at shutdown.' };
       const outcome = await this.sendRequest(keys, soft);
       if (outcome.ok) return outcome;
       last = outcome.message;
